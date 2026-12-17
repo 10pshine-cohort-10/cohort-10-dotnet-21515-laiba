@@ -1,0 +1,53 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using TaskManagement.Domain.Constants;
+using TaskManagement.Domain.Entities;
+using TaskManagement.Infrastructure.Identity;
+
+namespace TaskManagement.Infrastructure.Persistence.Configurations;
+
+public sealed class TaskItemConfiguration : IEntityTypeConfiguration<TaskItem>
+{
+    public void Configure(EntityTypeBuilder<TaskItem> builder)
+    {
+        builder.ToTable("Tasks");
+
+        builder.HasKey(t => t.Id);
+        builder.Property(t => t.Id).ValueGeneratedNever();
+
+        builder.Property(t => t.Title)
+            .IsRequired()
+            .HasMaxLength(TaskConstraints.TitleMaxLength);
+
+        builder.Property(t => t.Description)
+            .HasMaxLength(TaskConstraints.DescriptionMaxLength);
+
+        // Enums are stored by name so the table stays readable and reordering the enum is safe.
+        builder.Property(t => t.Status)
+            .HasConversion<string>()
+            .HasMaxLength(TaskConstraints.EnumMaxLength);
+
+        builder.Property(t => t.Priority)
+            .HasConversion<string>()
+            .HasMaxLength(TaskConstraints.EnumMaxLength);
+
+        // Foreign keys without navigation properties, so the Domain never references Identity types.
+        builder.HasOne<Category>()
+            .WithMany()
+            .HasForeignKey(t => t.CategoryId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<ApplicationUser>()
+            .WithMany()
+            .HasForeignKey(t => t.AssignedToUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<ApplicationUser>()
+            .WithMany()
+            .HasForeignKey(t => t.CreatedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(t => t.Status);
+        builder.HasIndex(t => t.DueDate);
+    }
+}
