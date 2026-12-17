@@ -6,6 +6,12 @@ reviews:
     base_branches:
       - main
       - develop
+  path_filters:
+    - "!**/.gitkeep"
+    - "!**/Migrations/**"
+    - "!docs/**"
+    - "!README.md"
+    - "!backend/tests/**"
   path_instructions:
     - path: "**/*"
       instructions: "Flag missing null checks as HIGH. Flag synchronous I/O in async context as HIGH. Check for proper dependency injection usage."
