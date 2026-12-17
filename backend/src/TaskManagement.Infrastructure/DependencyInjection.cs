@@ -7,6 +7,7 @@ using TaskManagement.Application.Interfaces;
 using TaskManagement.Domain.Constants;
 using TaskManagement.Infrastructure.Identity;
 using TaskManagement.Infrastructure.Persistence;
+using TaskManagement.Infrastructure.Persistence.Repositories;
 
 namespace TaskManagement.Infrastructure;
 
@@ -49,6 +50,8 @@ public static class DependencyInjection
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IIdentityService, IdentityService>();
+        services.AddScoped<ITaskRepository, TaskRepository>();
+        services.AddScoped<ICategoryRepository, CategoryRepository>();
         services.AddSingleton<ITokenService, JwtTokenService>();
         services.AddScoped<IdentitySeeder>();
 

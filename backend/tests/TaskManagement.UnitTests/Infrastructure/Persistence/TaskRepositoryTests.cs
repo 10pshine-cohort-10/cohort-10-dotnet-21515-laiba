@@ -1,0 +1,193 @@
+using FluentAssertions;
+using TaskManagement.Application.DTOs.Tasks;
+using TaskManagement.Application.Interfaces;
+using TaskManagement.Domain.Constants;
+using TaskManagement.Domain.Entities;
+using TaskManagement.Domain.Enums;
+using TaskManagement.Infrastructure.Persistence;
+using TaskManagement.Infrastructure.Persistence.Configurations;
+using TaskManagement.UnitTests.Common;
+
+namespace TaskManagement.UnitTests.Infrastructure.Persistence;
+
+public class TaskRepositoryTests : IAsyncLifetime
+{
+    private const string Password = "Str0ng!Pass";
+    private static readonly DateTime BaseTime = new(2026, 6, 1, 8, 0, 0, DateTimeKind.Utc);
+    private static readonly Guid Work = CategoryConfiguration.SeededCategories["Work"];
+    private static readonly Guid Study = CategoryConfiguration.SeededCategories["Study"];
+
+    private readonly IdentityTestHost _host = new();
+    private ITaskRepository _sut = null!;
+    private Guid _adminId;
+    private Guid _aliceId;
+    private Guid _bobId;
+
+    public async Task InitializeAsync()
+    {
+        await _host.SeedRolesAsync();
+        var identity = _host.Get<IIdentityService>();
+        _adminId = (await identity.CreateUserAsync("Admin", "admin@example.com", Password, Roles.Admin, CancellationToken.None)).Id;
+        _aliceId = (await identity.CreateUserAsync("Alice", "alice@example.com", Password, Roles.User, CancellationToken.None)).Id;
+        _bobId = (await identity.CreateUserAsync("Bob", "bob@example.com", Password, Roles.User, CancellationToken.None)).Id;
+        _sut = _host.Get<ITaskRepository>();
+    }
+
+    public async Task DisposeAsync() => await _host.DisposeAsync();
+
+    [Fact]
+    public async Task GetPagedAsync_UserScope_ReturnsOnlyTasksAssignedToThatUser()
+    {
+        await AddTasksAsync(
+            NewTask("Alice 1", _aliceId),
+            NewTask("Alice 2", _aliceId),
+            NewTask("Bob 1", _bobId),
+            NewTask("Unassigned", null));
+
+        var result = await _sut.GetPagedAsync(new TaskQuery(), _aliceId, CancellationToken.None);
+
+        result.TotalCount.Should().Be(2);
+        result.Items.Should().OnlyContain(t => t.AssignedToUserId == _aliceId);
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_NoScope_ReturnsAllTasks()
+    {
+        await AddTasksAsync(NewTask("Alice 1", _aliceId), NewTask("Bob 1", _bobId), NewTask("Unassigned", null));
+
+        var result = await _sut.GetPagedAsync(new TaskQuery(), assignedToUserId: null, CancellationToken.None);
+
+        result.TotalCount.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_TaskAssignedToAnotherUser_ReturnsNullForScopedUser()
+    {
+        var bobsTask = NewTask("Bob 1", _bobId);
+        await AddTasksAsync(bobsTask);
+
+        var asAlice = await _sut.GetByIdAsync(bobsTask.Id, _aliceId, CancellationToken.None);
+        var asAdmin = await _sut.GetByIdAsync(bobsTask.Id, null, CancellationToken.None);
+
+        asAlice.Should().BeNull();
+        asAdmin.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task GetForUpdateAsync_TaskAssignedToAnotherUser_ReturnsNullForScopedUser()
+    {
+        var bobsTask = NewTask("Bob 1", _bobId);
+        await AddTasksAsync(bobsTask);
+
+        var result = await _sut.GetForUpdateAsync(bobsTask.Id, _aliceId, CancellationToken.None);
+
+        result.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_AssignedTask_ResolvesCategoryAndAssigneeNames()
+    {
+        var task = NewTask("Alice 1", _aliceId, category: Study);
+        await AddTasksAsync(task);
+
+        var result = await _sut.GetByIdAsync(task.Id, null, CancellationToken.None);
+
+        result!.CategoryName.Should().Be("Study");
+        result.AssignedToName.Should().Be("Alice");
+        result.CreatedByUserId.Should().Be(_adminId);
+        result.Status.Should().Be(TaskItemStatus.Pending);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_UnassignedTask_HasNoAssigneeName()
+    {
+        var task = NewTask("Unassigned", null);
+        await AddTasksAsync(task);
+
+        var result = await _sut.GetByIdAsync(task.Id, null, CancellationToken.None);
+
+        result!.AssignedToUserId.Should().BeNull();
+        result.AssignedToName.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_Ordering_DueDateAscendingWithUndatedLastThenNewestFirst()
+    {
+        await AddTasksAsync(
+            NewTask("No date, older", null, dueDate: null, createdAt: BaseTime),
+            NewTask("No date, newer", null, dueDate: null, createdAt: BaseTime.AddHours(1)),
+            NewTask("Due later", null, dueDate: new DateOnly(2026, 7, 20)),
+            NewTask("Due sooner, older", null, dueDate: new DateOnly(2026, 7, 1), createdAt: BaseTime),
+            NewTask("Due sooner, newer", null, dueDate: new DateOnly(2026, 7, 1), createdAt: BaseTime.AddHours(2)));
+
+        var result = await _sut.GetPagedAsync(new TaskQuery(), null, CancellationToken.None);
+
+        result.Items.Select(t => t.Title).Should().Equal(
+            "Due sooner, newer",
+            "Due sooner, older",
+            "Due later",
+            "No date, newer",
+            "No date, older");
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_StatusPriorityAndCategoryFilters_ReturnOnlyMatchingTasks()
+    {
+        var match = NewTask("Match", null, category: Study, priority: TaskPriority.High);
+        match.ChangeStatus(TaskItemStatus.InProgress, BaseTime);
+        var wrongStatus = NewTask("Wrong status", null, category: Study, priority: TaskPriority.High);
+        var wrongCategory = NewTask("Wrong category", null, category: Work, priority: TaskPriority.High);
+        wrongCategory.ChangeStatus(TaskItemStatus.InProgress, BaseTime);
+        var wrongPriority = NewTask("Wrong priority", null, category: Study, priority: TaskPriority.Low);
+        wrongPriority.ChangeStatus(TaskItemStatus.InProgress, BaseTime);
+        await AddTasksAsync(match, wrongStatus, wrongCategory, wrongPriority);
+
+        var query = new TaskQuery { Status = TaskItemStatus.InProgress, Priority = TaskPriority.High, CategoryId = Study };
+        var result = await _sut.GetPagedAsync(query, null, CancellationToken.None);
+
+        result.Items.Should().ContainSingle().Which.Title.Should().Be("Match");
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_SecondPage_ReturnsRemainingItemsWithTotals()
+    {
+        await AddTasksAsync(Enumerable.Range(1, 5)
+            .Select(i => NewTask($"Task {i}", null, dueDate: new DateOnly(2026, 7, i)))
+            .ToArray());
+
+        var result = await _sut.GetPagedAsync(new TaskQuery { Page = 2, PageSize = 2 }, null, CancellationToken.None);
+
+        result.TotalCount.Should().Be(5);
+        result.TotalPages.Should().Be(3);
+        result.Items.Select(t => t.Title).Should().Equal("Task 3", "Task 4");
+    }
+
+    [Fact]
+    public async Task Remove_ExistingTask_DeletesIt()
+    {
+        var task = NewTask("Delete me", null);
+        await AddTasksAsync(task);
+
+        _sut.Remove((await _sut.GetForUpdateAsync(task.Id, null, CancellationToken.None))!);
+        await _sut.SaveChangesAsync(CancellationToken.None);
+
+        (await _sut.GetByIdAsync(task.Id, null, CancellationToken.None)).Should().BeNull();
+    }
+
+    private TaskItem NewTask(
+        string title,
+        Guid? assignee,
+        DateOnly? dueDate = null,
+        Guid? category = null,
+        TaskPriority priority = TaskPriority.Medium,
+        DateTime? createdAt = null) =>
+        new(title, null, priority, dueDate, category ?? Work, assignee, _adminId, createdAt ?? BaseTime);
+
+    private async Task AddTasksAsync(params TaskItem[] tasks)
+    {
+        var context = _host.Get<AppDbContext>();
+        context.Tasks.AddRange(tasks);
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+    }
+}
