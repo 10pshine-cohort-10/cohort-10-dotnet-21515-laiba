@@ -29,6 +29,10 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
         IHostEnvironment environment,
         ILogger<GlobalExceptionHandler> logger)
     {
+        ArgumentNullException.ThrowIfNull(problemDetailsService);
+        ArgumentNullException.ThrowIfNull(environment);
+        ArgumentNullException.ThrowIfNull(logger);
+
         _problemDetailsService = problemDetailsService;
         _environment = environment;
         _logger = logger;

@@ -38,6 +38,8 @@ See [docs/architecture.md](docs/architecture.md) for the layering details.
 
 The steps below describe each part once its PR has landed (see [Roadmap](#roadmap)); they don't all apply at once on a fresh partial checkout.
 
+**Every command block in this README starts at the repository root**, so return there before running the next one.
+
 ### Backend
 
 Secrets are never committed. `appsettings.json` only holds non-secret settings and a placeholder connection string; real values go in [.NET user-secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) for the `TaskManagement.Api` project.
@@ -46,29 +48,27 @@ Secrets are never committed. `appsettings.json` only holds non-secret settings a
 2. **Set the JWT signing key** (random, at least 32 characters):
 
    ```bash
-   cd backend/src/TaskManagement.Api
-   dotnet user-secrets set "Jwt:SigningKey" "<a long random value, at least 32 characters>"
+   dotnet user-secrets set "Jwt:SigningKey" "<a long random value, at least 32 characters>" --project backend/src/TaskManagement.Api
    ```
 
    The app refuses to start without it. Issuer, audience and the token lifetime (`Jwt:AccessTokenLifetimeMinutes`, default 60) are in `appsettings.json`.
 3. **Set the Admin account credentials** (optional, but needed to use Admin-only endpoints):
 
    ```bash
-   dotnet user-secrets set "AdminSeed:Email" "admin@example.com"
-   dotnet user-secrets set "AdminSeed:Password" "<a password that meets the policy below>"
-   dotnet user-secrets set "AdminSeed:Name" "Administrator"   # optional
+   dotnet user-secrets set "AdminSeed:Email" "admin@example.com" --project backend/src/TaskManagement.Api
+   dotnet user-secrets set "AdminSeed:Password" "<a password that meets the policy below>" --project backend/src/TaskManagement.Api
+   dotnet user-secrets set "AdminSeed:Name" "Administrator" --project backend/src/TaskManagement.Api   # optional
    ```
 
    On startup the app creates the `Admin` and `User` roles and, if both `AdminSeed:Email` and `AdminSeed:Password` are set, an Admin account. **Until those secrets are set, no Admin account exists** - the app still starts and logs a warning. Seeding never overwrites an existing account and never promotes an existing non-admin account that happens to use the configured email.
 4. **Apply migrations and run**:
 
    ```bash
-   cd backend
-   dotnet ef database update --project src/TaskManagement.Infrastructure --startup-project src/TaskManagement.Api
-   dotnet run --project src/TaskManagement.Api
+   dotnet ef database update --project backend/src/TaskManagement.Infrastructure --startup-project backend/src/TaskManagement.Api
+   dotnet run --project backend/src/TaskManagement.Api
    ```
 
-Password policy: at least 8 characters with an uppercase letter, a lowercase letter, a digit and a symbol.
+Password policy: 8 to 128 characters with an uppercase letter, a lowercase letter, a digit and a symbol.
 
 The API listens on `http://localhost:5063`. `/health` is public; the OpenAPI document at `/openapi/v1.json` is served in Development only. See [docs/api.md](docs/api.md) for the endpoints.
 
@@ -88,8 +88,7 @@ npm run dev
 No password is involved - SQL Server trusts your Windows login.
 
 ```bash
-cd backend/src/TaskManagement.Api
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost\SQLEXPRESS;Database=TaskManagementDb;Trusted_Connection=True;TrustServerCertificate=True"
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost\SQLEXPRESS;Database=TaskManagementDb;Trusted_Connection=True;TrustServerCertificate=True" --project backend/src/TaskManagement.Api
 ```
 
 `TrustServerCertificate=True` is for local development only (Express uses a self-signed certificate). The `MSSQL$SQLEXPRESS` service must be running and your Windows account needs permission to create databases.
@@ -101,9 +100,10 @@ For contributors with Docker installed. The container uses a SQL login whose pas
 ```bash
 cp .env.example .env   # then set a strong MSSQL_SA_PASSWORD
 docker compose up -d
-cd backend/src/TaskManagement.Api
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost,1433;Database=TaskManagementDb;User Id=sa;Password=<your MSSQL_SA_PASSWORD>;TrustServerCertificate=True"
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost,<your MSSQL_PORT>;Database=TaskManagementDb;User Id=sa;Password=<your MSSQL_SA_PASSWORD>;TrustServerCertificate=True" --project backend/src/TaskManagement.Api
 ```
+
+Replace both placeholders with the values from your `.env`. `MSSQL_PORT` is the port Docker publishes on your machine; it is `1433` unless you changed it.
 
 Either way, apply migrations with the `dotnet ef database update` command above.
 

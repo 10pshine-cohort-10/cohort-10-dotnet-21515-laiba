@@ -1,9 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using TaskManagement.Application.Constants;
 using TaskManagement.Application.DTOs.Auth;
 using TaskManagement.Application.DTOs.Users;
@@ -33,8 +36,8 @@ public class AuthEndpointsTests : IClassFixture<ApiFactory>
         var response = await _client.PostAsJsonAsync(RegisterUrl, new RegisterRequest("Jane", "register-ok@example.com", Password));
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
-        var user = await response.Content.ReadFromJsonAsync<UserDto>();
-        user!.Email.Should().Be("register-ok@example.com");
+        var user = (await response.Content.ReadFromJsonAsync<UserDto>()).Should().BeOfType<UserDto>().Subject;
+        user.Email.Should().Be("register-ok@example.com");
         user.Role.Should().Be(Roles.User);
     }
 
@@ -47,12 +50,44 @@ public class AuthEndpointsTests : IClassFixture<ApiFactory>
         var response = await _client.PostAsJsonAsync(RegisterUrl, payload);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
-        (await response.Content.ReadFromJsonAsync<UserDto>())!.Role.Should().Be(Roles.User);
+        var user = (await response.Content.ReadFromJsonAsync<UserDto>()).Should().BeOfType<UserDto>().Subject;
+        user.Role.Should().Be(Roles.User);
 
         using var scope = _factory.Services.CreateScope();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        var stored = await userManager.FindByEmailAsync(email);
-        (await userManager.GetRolesAsync(stored!)).Should().Equal(Roles.User);
+        var stored = (await userManager.FindByEmailAsync(email)).Should().BeOfType<ApplicationUser>().Subject;
+        (await userManager.GetRolesAsync(stored)).Should().Equal(Roles.User);
+    }
+
+    [Fact]
+    public async Task Register_FirstAccountWhenNoAdminExists_StillGetsUserRole()
+    {
+        await using var factory = new NoAdminApiFactory();
+
+        var response = await factory.CreateClient()
+            .PostAsJsonAsync(RegisterUrl, new RegisterRequest("First", "first@example.com", Password));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        using var scope = factory.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        (await userManager.Users.CountAsync()).Should().Be(1);
+        (await userManager.GetUsersInRoleAsync(Roles.Admin)).Should().BeEmpty();
+        (await userManager.GetUsersInRoleAsync(Roles.User)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Register_MalformedJson_Returns400WithProblemDetailsBodyAsJson()
+    {
+        using var content = new StringContent("{ not json", Encoding.UTF8, "application/json");
+
+        var response = await _client.PostAsync(RegisterUrl, content);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (response.Content.Headers.ContentType?.MediaType).Should().Be("application/json");
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("status").GetInt32().Should().Be(400);
+        problem.GetProperty("errors").EnumerateObject().Should().NotBeEmpty();
+        problem.GetProperty("traceId").GetString().Should().NotBeNullOrEmpty();
     }
 
     [Fact]
@@ -88,8 +123,8 @@ public class AuthEndpointsTests : IClassFixture<ApiFactory>
         var response = await _client.PostAsJsonAsync(LoginUrl, new LoginRequest("login-ok@example.com", Password));
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = await response.Content.ReadFromJsonAsync<LoginResponse>();
-        body!.TokenType.Should().Be("Bearer");
+        var body = (await response.Content.ReadFromJsonAsync<LoginResponse>()).Should().BeOfType<LoginResponse>().Subject;
+        body.TokenType.Should().Be("Bearer");
         body.AccessToken.Should().NotBeNullOrEmpty();
         body.ExpiresAtUtc.Should().BeCloseTo(DateTime.UtcNow.AddMinutes(60), TimeSpan.FromMinutes(1));
     }
@@ -113,7 +148,7 @@ public class AuthEndpointsTests : IClassFixture<ApiFactory>
 
     private static async Task<JsonElement> ReadProblemAsync(HttpResponseMessage response)
     {
-        response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
+        (response.Content.Headers.ContentType?.MediaType).Should().Be("application/problem+json");
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).Clone();
     }
 
@@ -121,4 +156,10 @@ public class AuthEndpointsTests : IClassFixture<ApiFactory>
         string.Join('|', problem.EnumerateObject()
             .Where(p => p.Name != "traceId")
             .Select(p => $"{p.Name}={p.Value.GetRawText()}"));
+
+    private sealed class NoAdminApiFactory : ApiFactory
+    {
+        protected override void ConfigureTestServices(IServiceCollection services) =>
+            services.AddSingleton(Options.Create(new AdminSeedOptions()));
+    }
 }

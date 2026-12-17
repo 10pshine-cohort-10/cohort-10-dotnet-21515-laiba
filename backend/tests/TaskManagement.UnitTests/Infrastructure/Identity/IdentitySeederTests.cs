@@ -1,11 +1,17 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
+using TaskManagement.Application.DTOs.Auth;
+using TaskManagement.Application.DTOs.Users;
 using TaskManagement.Application.Interfaces;
+using TaskManagement.Application.Validators;
 using TaskManagement.Domain.Constants;
 using TaskManagement.Infrastructure.Identity;
+using TaskManagement.Infrastructure.Persistence;
 using TaskManagement.UnitTests.Common;
 
 namespace TaskManagement.UnitTests.Infrastructure.Identity;
@@ -39,22 +45,21 @@ public class IdentitySeederTests : IAsyncLifetime
     {
         await CreateSeeder(AdminOptions(AdminPassword)).SeedAsync(CancellationToken.None);
 
-        var admin = await UserManager.FindByEmailAsync(AdminEmail);
-        admin.Should().NotBeNull();
-        (await UserManager.IsInRoleAsync(admin!, Roles.Admin)).Should().BeTrue();
-        (await UserManager.CheckPasswordAsync(admin!, AdminPassword)).Should().BeTrue();
+        var admin = await GetAdminAccountAsync();
+        (await UserManager.IsInRoleAsync(admin, Roles.Admin)).Should().BeTrue();
+        (await UserManager.CheckPasswordAsync(admin, AdminPassword)).Should().BeTrue();
     }
 
     [Fact]
     public async Task SeedAsync_AdminAlreadyExists_DoesNotOverwritePassword()
     {
         await CreateSeeder(AdminOptions(AdminPassword)).SeedAsync(CancellationToken.None);
-        var originalHash = (await UserManager.FindByEmailAsync(AdminEmail))!.PasswordHash;
+        var originalHash = (await GetAdminAccountAsync()).PasswordHash;
 
         await CreateSeeder(AdminOptions("Different!Pass9")).SeedAsync(CancellationToken.None);
 
-        var admin = await UserManager.FindByEmailAsync(AdminEmail);
-        admin!.PasswordHash.Should().Be(originalHash);
+        var admin = await GetAdminAccountAsync();
+        admin.PasswordHash.Should().Be(originalHash);
         (await UserManager.CheckPasswordAsync(admin, AdminPassword)).Should().BeTrue();
     }
 
@@ -67,9 +72,9 @@ public class IdentitySeederTests : IAsyncLifetime
 
         await CreateSeeder(AdminOptions(AdminPassword)).SeedAsync(CancellationToken.None);
 
-        var user = await UserManager.FindByEmailAsync(AdminEmail);
-        (await UserManager.IsInRoleAsync(user!, Roles.Admin)).Should().BeFalse();
-        (await UserManager.CheckPasswordAsync(user!, AdminPassword)).Should().BeFalse();
+        var user = await GetAdminAccountAsync();
+        (await UserManager.IsInRoleAsync(user, Roles.Admin)).Should().BeFalse();
+        (await UserManager.CheckPasswordAsync(user, AdminPassword)).Should().BeFalse();
         VerifyWarningLogged();
     }
 
@@ -83,7 +88,80 @@ public class IdentitySeederTests : IAsyncLifetime
         VerifyWarningLogged();
     }
 
+    [Fact]
+    public async Task SeedAsync_AdminPasswordAtMaximumLength_CreatesAdminWhoCanLogIn()
+    {
+        var password = PasswordOfLength(UserConstraints.PasswordMaxLength);
+
+        await CreateSeeder(AdminOptions(password)).SeedAsync(CancellationToken.None);
+
+        new LoginRequestValidator().Validate(new LoginRequest(AdminEmail, password)).IsValid.Should().BeTrue();
+        var admin = await _host.Get<IIdentityService>()
+            .ValidateCredentialsAsync(AdminEmail, password, CancellationToken.None);
+        admin.Should().BeOfType<UserDto>().Which.Role.Should().Be(Roles.Admin);
+    }
+
+    [Fact]
+    public async Task SeedAsync_AdminPasswordAboveMaximumLength_CreatesNoAdminAndLogsWarning()
+    {
+        var password = PasswordOfLength(UserConstraints.PasswordMaxLength + 1);
+
+        await CreateSeeder(AdminOptions(password)).SeedAsync(CancellationToken.None);
+
+        (await UserManager.FindByEmailAsync(AdminEmail)).Should().BeNull();
+        VerifyWarningLogged();
+    }
+
+    /// <summary>
+    /// The other instance creates each role either before Identity's duplicate check (which then reports
+    /// DuplicateRoleName) or after it (so the insert violates the unique index).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SeedAsync_AnotherInstanceCreatesRolesFirst_SucceedsWithoutDuplicates(bool beforeDuplicateCheck)
+    {
+        await using var host = new IdentityTestHost(services =>
+        {
+            var competitor = ServiceDescriptor.Scoped<IRoleValidator<IdentityRole<Guid>>, CompetingInstance>();
+            services.Insert(beforeDuplicateCheck ? 0 : services.Count, competitor);
+        });
+
+        await CreateSeeder(AdminOptions(AdminPassword), host).SeedAsync(CancellationToken.None);
+
+        var roles = await host.Get<AppDbContext>().Roles.AsNoTracking().Select(r => r.Name).ToListAsync();
+        roles.Should().BeEquivalentTo(Roles.All);
+        (await host.Get<UserManager<ApplicationUser>>().GetUsersInRoleAsync(Roles.Admin)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task SeedAsync_DatabaseRejectsRoleAndRoleIsMissing_PropagatesDatabaseError()
+    {
+        await _host.Get<AppDbContext>().Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER RejectRoles BEFORE INSERT ON AspNetRoles BEGIN SELECT RAISE(ABORT, 'disk failure'); END;");
+
+        var act = () => CreateSeeder(AdminOptions(AdminPassword)).SeedAsync(CancellationToken.None);
+
+        await act.Should().ThrowAsync<DbUpdateException>();
+    }
+
+    [Fact]
+    public async Task SeedAsync_IdentityRejectsRoleAndRoleIsMissing_ThrowsInvalidOperationException()
+    {
+        await using var host = new IdentityTestHost(services =>
+            services.AddScoped<IRoleValidator<IdentityRole<Guid>>, RejectingRoleValidator>());
+
+        var act = () => CreateSeeder(AdminOptions(AdminPassword), host).SeedAsync(CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
     private UserManager<ApplicationUser> UserManager => _host.Get<UserManager<ApplicationUser>>();
+
+    private async Task<ApplicationUser> GetAdminAccountAsync() =>
+        (await UserManager.FindByEmailAsync(AdminEmail)).Should().BeOfType<ApplicationUser>().Subject;
+
+    private static string PasswordOfLength(int length) => "Aa1!".PadRight(length, 'x');
 
     private static AdminSeedOptions AdminOptions(string password) => new()
     {
@@ -92,10 +170,13 @@ public class IdentitySeederTests : IAsyncLifetime
         Name = "Admin",
     };
 
-    private IdentitySeeder CreateSeeder(AdminSeedOptions options) => new(
-        _host.Get<RoleManager<IdentityRole<Guid>>>(),
-        UserManager,
-        _host.Get<IIdentityService>(),
+    private IdentitySeeder CreateSeeder(AdminSeedOptions options) => CreateSeeder(options, _host);
+
+    private IdentitySeeder CreateSeeder(AdminSeedOptions options, IdentityTestHost host) => new(
+        host.Get<RoleManager<IdentityRole<Guid>>>(),
+        host.Get<UserManager<ApplicationUser>>(),
+        host.Get<IIdentityService>(),
+        host.Get<AppDbContext>(),
         Options.Create(options),
         _logger.Object);
 
@@ -108,4 +189,31 @@ public class IdentitySeederTests : IAsyncLifetime
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.AtLeastOnce);
+
+    /// <summary>
+    /// Plays another app instance: while the seeder is creating a role, it saves the same role first.
+    /// </summary>
+    private sealed class CompetingInstance(IServiceScopeFactory scopeFactory) : IRoleValidator<IdentityRole<Guid>>
+    {
+        public async Task<IdentityResult> ValidateAsync(RoleManager<IdentityRole<Guid>> manager, IdentityRole<Guid> role)
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            context.Roles.Add(new IdentityRole<Guid>
+            {
+                Id = Guid.NewGuid(),
+                Name = role.Name,
+                NormalizedName = manager.NormalizeKey(role.Name),
+            });
+            await context.SaveChangesAsync();
+
+            return IdentityResult.Success;
+        }
+    }
+
+    private sealed class RejectingRoleValidator : IRoleValidator<IdentityRole<Guid>>
+    {
+        public Task<IdentityResult> ValidateAsync(RoleManager<IdentityRole<Guid>> manager, IdentityRole<Guid> role) =>
+            Task.FromResult(IdentityResult.Failed(new IdentityError { Code = "Rejected" }));
+    }
 }

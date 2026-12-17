@@ -18,6 +18,9 @@ public sealed class JwtTokenService : ITokenService
 
     public JwtTokenService(IOptions<JwtOptions> options, TimeProvider timeProvider)
     {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
         _options = options.Value;
         _timeProvider = timeProvider;
     }

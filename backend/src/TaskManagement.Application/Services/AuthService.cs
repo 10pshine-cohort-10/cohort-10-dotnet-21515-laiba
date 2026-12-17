@@ -24,6 +24,12 @@ public sealed class AuthService : IAuthService
         IValidator<LoginRequest> loginValidator,
         ILogger<AuthService> logger)
     {
+        ArgumentNullException.ThrowIfNull(identityService);
+        ArgumentNullException.ThrowIfNull(tokenService);
+        ArgumentNullException.ThrowIfNull(registerValidator);
+        ArgumentNullException.ThrowIfNull(loginValidator);
+        ArgumentNullException.ThrowIfNull(logger);
+
         _identityService = identityService;
         _tokenService = tokenService;
         _registerValidator = registerValidator;

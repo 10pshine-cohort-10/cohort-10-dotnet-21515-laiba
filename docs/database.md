@@ -37,9 +37,9 @@ dotnet ef migrations add <Name> --project src/TaskManagement.Infrastructure --st
 
 `IdentitySeeder` runs once at startup:
 
-1. Creates the `Admin` and `User` roles if missing.
+1. Creates the `Admin` and `User` roles if missing. Safe when several instances start at once.
 2. Creates the Admin account from `AdminSeed:Email` / `AdminSeed:Password` (/ optional `AdminSeed:Name`) in user-secrets.
    - Missing credentials: skipped with a warning; the app still starts.
    - Admin already exists: left unchanged (password is not overwritten).
    - Email belongs to an existing non-admin account: **not** promoted; warning logged.
-   - Password rejected by the policy: skipped with a warning.
+   - Password rejected by the policy, or longer than the 128 characters login accepts: skipped with a warning.

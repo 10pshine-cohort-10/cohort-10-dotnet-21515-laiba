@@ -11,7 +11,7 @@ public sealed class PaginationQueryValidator : AbstractValidator<PaginationQuery
     public PaginationQueryValidator()
     {
         RuleFor(q => q.Page)
-            .GreaterThanOrEqualTo(1);
+            .InclusiveBetween(1, PaginationQuery.MaxPage);
 
         RuleFor(q => q.PageSize)
             .InclusiveBetween(1, PaginationQuery.MaxPageSize);

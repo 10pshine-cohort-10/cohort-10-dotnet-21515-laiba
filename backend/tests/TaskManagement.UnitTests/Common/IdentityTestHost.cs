@@ -20,7 +20,7 @@ internal sealed class IdentityTestHost : IAsyncDisposable
     private readonly SqliteConnection _connection;
     private readonly ServiceProvider _provider;
 
-    public IdentityTestHost()
+    public IdentityTestHost(Action<IServiceCollection>? configureServices = null)
     {
         _connection = SqliteDatabase.CreateOpenConnection();
 
@@ -35,6 +35,7 @@ internal sealed class IdentityTestHost : IAsyncDisposable
             SigningKey = SigningKey,
         }));
         SqliteDatabase.ReplaceDbContext(services, _connection);
+        configureServices?.Invoke(services);
 
         _provider = services.BuildServiceProvider();
         Scope = _provider.CreateAsyncScope();

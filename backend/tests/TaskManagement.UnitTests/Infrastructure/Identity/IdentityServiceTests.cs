@@ -2,6 +2,7 @@ using FluentAssertions;
 using FluentValidation;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using TaskManagement.Application.DTOs.Users;
 using TaskManagement.Application.Exceptions;
 using TaskManagement.Application.Interfaces;
 using TaskManagement.Domain.Constants;
@@ -32,10 +33,10 @@ public class IdentityServiceTests : IAsyncLifetime
         var created = await _sut.CreateUserAsync("Jane", "jane@example.com", Password, Roles.User, CancellationToken.None);
 
         var stored = await _host.Get<AppDbContext>().Users.AsNoTracking().SingleAsync(u => u.Id == created.Id);
-        stored.PasswordHash.Should().NotBeNullOrEmpty();
-        stored.PasswordHash.Should().NotContain(Password);
+        var passwordHash = stored.PasswordHash.Should().NotBeNullOrEmpty().And.Subject;
+        passwordHash.Should().NotContain(Password);
         _host.Get<IPasswordHasher<ApplicationUser>>()
-            .VerifyHashedPassword(stored, stored.PasswordHash!, Password)
+            .VerifyHashedPassword(stored, passwordHash, Password)
             .Should().NotBe(PasswordVerificationResult.Failed);
     }
 
@@ -44,8 +45,9 @@ public class IdentityServiceTests : IAsyncLifetime
     {
         var created = await _sut.CreateUserAsync("Jane", "jane@example.com", Password, Roles.User, CancellationToken.None);
 
-        var user = await _host.Get<UserManager<ApplicationUser>>().FindByIdAsync(created.Id.ToString());
-        var roles = await _host.Get<UserManager<ApplicationUser>>().GetRolesAsync(user!);
+        var userManager = _host.Get<UserManager<ApplicationUser>>();
+        var user = (await userManager.FindByIdAsync(created.Id.ToString())).Should().BeOfType<ApplicationUser>().Subject;
+        var roles = await userManager.GetRolesAsync(user);
         roles.Should().Equal(Roles.User);
     }
 
@@ -75,8 +77,9 @@ public class IdentityServiceTests : IAsyncLifetime
 
         var result = await _sut.ValidateCredentialsAsync("jane@example.com", Password, CancellationToken.None);
 
-        result.Should().BeEquivalentTo(created);
-        result!.Role.Should().Be(Roles.Admin);
+        var user = result.Should().BeOfType<UserDto>().Subject;
+        user.Should().BeEquivalentTo(created);
+        user.Role.Should().Be(Roles.Admin);
     }
 
     [Fact]

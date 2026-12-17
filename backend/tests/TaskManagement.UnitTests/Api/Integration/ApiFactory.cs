@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -31,6 +32,9 @@ public class ApiFactory : WebApplicationFactory<Program>
 
     protected virtual string EnvironmentName => Environments.Development;
 
+    // All test requests share one client address, so the limit is high unless a test is about the limit itself.
+    protected virtual int LoginPermitLimit => 10_000;
+
     public const string UserPassword = "Str0ng!Pass";
 
     public async Task<string> CreateUserAndLoginAsync(string email)
@@ -53,7 +57,7 @@ public class ApiFactory : WebApplicationFactory<Program>
         response.EnsureSuccessStatusCode();
 
         var body = await response.Content.ReadFromJsonAsync<LoginResponse>();
-        return body!.AccessToken;
+        return body?.AccessToken ?? throw new InvalidOperationException("The login response had no body.");
     }
 
     public HttpClient CreateClientWithToken(string token)
@@ -76,6 +80,7 @@ public class ApiFactory : WebApplicationFactory<Program>
                 ["Jwt:SigningKey"] = SigningKey,
                 ["AdminSeed:Email"] = AdminEmail,
                 ["AdminSeed:Password"] = AdminPassword,
+                ["LoginRateLimit:PermitLimit"] = LoginPermitLimit.ToString(CultureInfo.InvariantCulture),
                 ["Serilog:WriteTo:1:Args:configure:0:Args:path"] =
                     Path.Combine(Path.GetTempPath(), "taskmanagement-tests", "log-.txt"),
             }));

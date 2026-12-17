@@ -1,10 +1,12 @@
 using FluentValidation;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TaskManagement.Application.Exceptions;
 using TaskManagement.Application.Interfaces;
 using TaskManagement.Domain.Constants;
+using TaskManagement.Infrastructure.Persistence;
 
 namespace TaskManagement.Infrastructure.Identity;
 
@@ -17,6 +19,7 @@ public sealed class IdentitySeeder
     private readonly RoleManager<IdentityRole<Guid>> _roleManager;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IIdentityService _identityService;
+    private readonly AppDbContext _context;
     private readonly AdminSeedOptions _adminOptions;
     private readonly ILogger<IdentitySeeder> _logger;
 
@@ -24,12 +27,21 @@ public sealed class IdentitySeeder
         RoleManager<IdentityRole<Guid>> roleManager,
         UserManager<ApplicationUser> userManager,
         IIdentityService identityService,
+        AppDbContext context,
         IOptions<AdminSeedOptions> adminOptions,
         ILogger<IdentitySeeder> logger)
     {
+        ArgumentNullException.ThrowIfNull(roleManager);
+        ArgumentNullException.ThrowIfNull(userManager);
+        ArgumentNullException.ThrowIfNull(identityService);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(adminOptions);
+        ArgumentNullException.ThrowIfNull(logger);
+
         _roleManager = roleManager;
         _userManager = userManager;
         _identityService = identityService;
+        _context = context;
         _adminOptions = adminOptions.Value;
         _logger = logger;
     }
@@ -49,15 +61,45 @@ public sealed class IdentitySeeder
                 continue;
             }
 
-            var result = await _roleManager.CreateAsync(new IdentityRole<Guid>(role));
-            if (!result.Succeeded)
+            await CreateRoleAsync(role);
+        }
+    }
+
+    /// <summary>
+    /// Creates a role, accepting that another instance starting at the same time may create it first.
+    /// Any failure that leaves the role missing is still thrown.
+    /// </summary>
+    private async Task CreateRoleAsync(string roleName)
+    {
+        var role = new IdentityRole<Guid>(roleName);
+
+        try
+        {
+            var result = await _roleManager.CreateAsync(role);
+            if (result.Succeeded)
             {
-                throw new InvalidOperationException(
-                    $"Creating role '{role}' failed: {string.Join(", ", result.Errors.Select(e => e.Code))}.");
+                _logger.LogInformation("Role {Role} created", roleName);
+                return;
             }
 
-            _logger.LogInformation("Role {Role} created", role);
+            if (!await _roleManager.RoleExistsAsync(roleName))
+            {
+                throw new InvalidOperationException(
+                    $"Creating role '{roleName}' failed: {string.Join(", ", result.Errors.Select(e => e.Code))}.");
+            }
         }
+        catch (DbUpdateException)
+        {
+            // The rejected role stays tracked as added; detach it so later saves do not insert it again.
+            _context.Entry(role).State = EntityState.Detached;
+
+            if (!await _roleManager.RoleExistsAsync(roleName))
+            {
+                throw;
+            }
+        }
+
+        _logger.LogInformation("Role {Role} was already created by another instance", roleName);
     }
 
     private async Task SeedAdminAsync(CancellationToken cancellationToken)
@@ -85,6 +127,16 @@ public sealed class IdentitySeeder
                     existing.Id);
             }
 
+            return;
+        }
+
+        // Login rejects longer passwords, so an Admin created with one could never sign in.
+        if (_adminOptions.Password.Length > UserConstraints.PasswordMaxLength)
+        {
+            _logger.LogWarning(
+                "Admin account not seeded: {PasswordKey} is longer than the maximum of {MaxLength} characters",
+                $"{AdminSeedOptions.SectionName}:{nameof(AdminSeedOptions.Password)}",
+                UserConstraints.PasswordMaxLength);
             return;
         }
 

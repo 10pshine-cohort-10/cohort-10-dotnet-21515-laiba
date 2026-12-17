@@ -6,6 +6,7 @@ using FluentAssertions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using TaskManagement.Application.Constants;
+using TaskManagement.Application.DTOs.Common;
 using TaskManagement.Application.DTOs.Users;
 using TaskManagement.Domain.Constants;
 
@@ -29,7 +30,34 @@ public class UsersEndpointsTests : IClassFixture<ApiFactory>
         var response = await _factory.CreateClient().GetAsync(UsersUrl);
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
+        (response.Content.Headers.ContentType?.MediaType).Should().Be("application/problem+json");
+    }
+
+    [Fact]
+    public async Task GetUsers_NoTokenAndClientAcceptsOnlyHtml_StillReturnsProblemDetails()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("Accept", "text/html");
+
+        var response = await client.GetAsync(UsersUrl);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (response.Content.Headers.ContentType?.MediaType).Should().Be("application/problem+json");
+    }
+
+    [Theory]
+    [InlineData("application/json", "application/problem+json")]
+    [InlineData("text/html", "text/plain")]
+    public async Task UnknownRoute_ValidToken_Returns404InFormatTheClientAccepts(string accept, string expectedMediaType)
+    {
+        var token = await _factory.LoginAsync(ApiFactory.AdminEmail, ApiFactory.AdminPassword);
+        var client = _factory.CreateClientWithToken(token);
+        client.DefaultRequestHeaders.Add("Accept", accept);
+
+        var response = await client.GetAsync("/api/does-not-exist");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (response.Content.Headers.ContentType?.MediaType).Should().Be(expectedMediaType);
     }
 
     [Fact]
@@ -40,7 +68,7 @@ public class UsersEndpointsTests : IClassFixture<ApiFactory>
         var response = await _factory.CreateClientWithToken(token).GetAsync(UsersUrl);
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
+        (response.Content.Headers.ContentType?.MediaType).Should().Be("application/problem+json");
     }
 
     [Fact]
@@ -70,6 +98,25 @@ public class UsersEndpointsTests : IClassFixture<ApiFactory>
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Theory]
+    [InlineData(PaginationQuery.MaxPage, HttpStatusCode.OK)]
+    [InlineData(PaginationQuery.MaxPage + 1, HttpStatusCode.BadRequest)]
+    [InlineData(int.MaxValue, HttpStatusCode.BadRequest)]
+    public async Task GetUsers_PageAtOrAboveMaximum_NeverOverflowsTheRowOffset(int page, HttpStatusCode expected)
+    {
+        var token = await _factory.LoginAsync(ApiFactory.AdminEmail, ApiFactory.AdminPassword);
+
+        var response = await _factory.CreateClientWithToken(token)
+            .GetAsync($"{UsersUrl}?page={page}&pageSize={PaginationQuery.MaxPageSize}");
+
+        response.StatusCode.Should().Be(expected);
+        if (expected == HttpStatusCode.OK)
+        {
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            body.GetProperty("items").GetArrayLength().Should().Be(0);
+        }
+    }
+
     [Fact]
     public async Task GetCurrentUser_NoToken_Returns401()
     {
@@ -86,8 +133,8 @@ public class UsersEndpointsTests : IClassFixture<ApiFactory>
         var response = await _factory.CreateClientWithToken(token).GetAsync(MeUrl);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var user = await response.Content.ReadFromJsonAsync<UserDto>();
-        user!.Email.Should().Be("me@example.com");
+        var user = (await response.Content.ReadFromJsonAsync<UserDto>()).Should().BeOfType<UserDto>().Subject;
+        user.Email.Should().Be("me@example.com");
         user.Role.Should().Be(Roles.User);
     }
 

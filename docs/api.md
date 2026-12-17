@@ -19,7 +19,7 @@ Authorization: Bearer <accessToken>
 
 ## Errors
 
-All errors use RFC 7807 ProblemDetails (`application/problem+json`) and include a `traceId` that matches the server log:
+Errors have an RFC 7807 ProblemDetails body with a `traceId`. Unexpected errors (`500`) are logged with the same `traceId`:
 
 ```json
 {
@@ -31,6 +31,11 @@ All errors use RFC 7807 ProblemDetails (`application/problem+json`) and include 
 }
 ```
 
+The content type is normally `application/problem+json`, with two exceptions:
+
+- Requests rejected before they reach the application code - malformed JSON, a parameter of the wrong type (`?page=abc`) or an unsupported request media type (`415`) - return the same body labelled `application/json`.
+- Requests that match no API endpoint, such as an unknown route, return a short plain-text message without a `traceId` if the `Accept` header allows neither JSON type (e.g. `Accept: text/html`).
+
 | Status | When |
 | --- | --- |
 | 400 | Validation failed (`errors` lists messages per field) |
@@ -38,6 +43,7 @@ All errors use RFC 7807 ProblemDetails (`application/problem+json`) and include 
 | 403 | Authenticated but not allowed (e.g. a User calling an Admin endpoint) |
 | 404 | Resource not found |
 | 409 | Email already registered |
+| 429 | Too many login attempts from this IP address; the `Retry-After` header says how many seconds to wait |
 | 500 | Unexpected error - generic message only; details are logged, never returned (outside Development) |
 
 ## Endpoints
@@ -61,7 +67,9 @@ Request: `{ "name": "Jane", "email": "jane@example.com", "password": "Str0ng!Pas
 
 Request: `{ "email": "jane@example.com", "password": "Str0ng!Pass" }`.
 
-`200` -> `{ "accessToken": "...", "tokenType": "Bearer", "expiresAtUtc": "..." }`. Errors: `400`, `401`.
+`200` -> `{ "accessToken": "...", "tokenType": "Bearer", "expiresAtUtc": "..." }`. Errors: `400`, `401`, `429`.
+
+Each client IP address gets `LoginRateLimit:PermitLimit` attempts (default 10, successful ones included) per `LoginRateLimit:WindowSeconds` (default 60).
 
 ### GET /api/users/me
 
@@ -69,6 +77,6 @@ Request: `{ "email": "jane@example.com", "password": "Str0ng!Pass" }`.
 
 ### GET /api/users
 
-Query: `page` (default 1, min 1), `pageSize` (default 20, 1-100).
+Query: `page` (default 1, 1-21474836), `pageSize` (default 20, 1-100).
 
 `200` -> `{ "items": [{ "id", "name", "email" }], "page", "pageSize", "totalCount", "totalPages" }`. Errors: `400`, `401`, `403`.

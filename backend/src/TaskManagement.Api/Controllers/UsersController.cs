@@ -24,6 +24,8 @@ public sealed class UsersController : ControllerBase
     /// </summary>
     public UsersController(IUserService userService)
     {
+        ArgumentNullException.ThrowIfNull(userService);
+
         _userService = userService;
     }
 

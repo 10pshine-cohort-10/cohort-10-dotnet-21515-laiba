@@ -7,10 +7,11 @@ using TaskManagement.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Logger is created per host from configuration, so each (test) host gets its own instance.
+// Logger is created per host from configuration and kept out of the static Log.Logger, so each (test) host
+// owns its instance and disposing one host never closes the logger of another.
 builder.Services.AddSerilog((services, configuration) => configuration
     .ReadFrom.Configuration(services.GetRequiredService<IConfiguration>())
-    .ReadFrom.Services(services));
+    .ReadFrom.Services(services), preserveStaticLogger: true);
 
 builder.Services.AddControllers();
 builder.Services.AddErrorHandling();
@@ -25,8 +26,10 @@ builder.Services.AddInfrastructure();
 builder.Services.AddAdminSeedOptions();
 builder.Services.AddJwtAuthentication();
 builder.Services.AddAuthorizationPolicies();
+builder.Services.AddLoginRateLimiting();
 
-var app = builder.Build();
+// Disposed on every exit path, including failed seeding, so the asynchronous log sinks are flushed.
+await using var app = builder.Build();
 
 // Request logging goes first so it records the final status code written by the exception handler.
 app.UseSerilogRequestLogging();
@@ -40,6 +43,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -51,7 +55,10 @@ app.MapGet(ApiRoutes.Health, () => Results.Ok(new { status = "Healthy" }))
 try
 {
     await app.SeedIdentityAsync();
-    await app.RunAsync();
+
+    // Not RunAsync: it disposes the app, and with it the loggers, before the catch block can log a failure.
+    await app.StartAsync();
+    await app.WaitForShutdownAsync();
 }
 catch (Exception ex) when (ex is not HostAbortedException)
 {

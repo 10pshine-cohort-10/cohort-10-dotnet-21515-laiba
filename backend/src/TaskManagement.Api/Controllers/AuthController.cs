@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using TaskManagement.Api.Constants;
 using TaskManagement.Application.DTOs.Auth;
 using TaskManagement.Application.DTOs.Users;
@@ -22,6 +23,8 @@ public sealed class AuthController : ControllerBase
     /// </summary>
     public AuthController(IAuthService authService)
     {
+        ArgumentNullException.ThrowIfNull(authService);
+
         _authService = authService;
     }
 
@@ -40,13 +43,15 @@ public sealed class AuthController : ControllerBase
     }
 
     /// <summary>
-    /// Authenticates with email and password and returns a JWT access token.
+    /// Authenticates with email and password and returns a JWT access token. Limited per client IP address.
     /// </summary>
     [HttpPost(ApiRoutes.Login)]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Login)]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<LoginResponse>> Login(LoginRequest request, CancellationToken cancellationToken)
     {
         var response = await _authService.LoginAsync(request, cancellationToken);

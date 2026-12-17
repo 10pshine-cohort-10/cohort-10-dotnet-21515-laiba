@@ -43,7 +43,10 @@
 - Stateless JWT bearer access tokens (HS256, default 60 minutes), no refresh tokens. The signing key comes from user-secrets; startup fails if it is missing or shorter than 32 characters.
 - A fallback authorization policy requires an authenticated user everywhere; only register, login, `/health` and the Development-only OpenAPI document are `[AllowAnonymous]`. Admin endpoints use the `AdminOnly` policy.
 - Public registration always assigns the `User` role; `RegisterRequest` has no role field. The Admin account is seeded from user-secrets and is never auto-promoted from an existing account.
-- Account lockout is intentionally not enabled in this phase.
+- Login is rate limited per client IP address with ASP.NET Core's built-in limiter (default 10 attempts per 60 seconds, configurable under `LoginRateLimit`); excess attempts get `429`. IPv6 clients are limited per /64 network.
+- Account lockout is intentionally not enabled: it would let anyone lock the Admin out by sending wrong passwords. The trade-off is that guesses spread over many IP addresses are not stopped.
+- The limiter uses the connection's address and ignores `X-Forwarded-For`, which clients can forge. Behind a reverse proxy all clients would share one limit, so such a deployment must configure forwarded headers with the proxy as the only trusted source. Counters are kept in memory, per instance.
+- Email addresses are not verified in this phase, so an account does not prove that its owner controls the address, and whoever registers an address first keeps it.
 
 **Reasons**: Identity provides a vetted password hasher (PBKDF2) and user store; JWT keeps the API stateless for the React client; the fallback policy makes "authenticated by default" the safe default so a new endpoint can't be left public by accident.
 

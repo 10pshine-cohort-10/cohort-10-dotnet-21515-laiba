@@ -13,6 +13,9 @@ public sealed class UserService : IUserService
 
     public UserService(IIdentityService identityService, IValidator<PaginationQuery> paginationValidator)
     {
+        ArgumentNullException.ThrowIfNull(identityService);
+        ArgumentNullException.ThrowIfNull(paginationValidator);
+
         _identityService = identityService;
         _paginationValidator = paginationValidator;
     }

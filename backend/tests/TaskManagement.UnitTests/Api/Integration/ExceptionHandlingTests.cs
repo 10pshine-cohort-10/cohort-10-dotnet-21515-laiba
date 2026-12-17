@@ -31,7 +31,7 @@ public class ExceptionHandlingTests : IClassFixture<ExceptionHandlingTests.Produ
         var response = await _factory.CreateClientWithToken(token).GetAsync("/api/users");
 
         response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
-        response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
+        (response.Content.Headers.ContentType?.MediaType).Should().Be("application/problem+json");
 
         var raw = await response.Content.ReadAsStringAsync();
         raw.Should().NotContain(SensitiveMessage).And.NotContain(nameof(InvalidOperationException));

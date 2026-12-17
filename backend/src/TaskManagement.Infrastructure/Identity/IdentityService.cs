@@ -32,6 +32,10 @@ public sealed class IdentityService : IIdentityService
         AppDbContext context,
         ILogger<IdentityService> logger)
     {
+        ArgumentNullException.ThrowIfNull(userManager);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(logger);
+
         _userManager = userManager;
         _context = context;
         _logger = logger;
