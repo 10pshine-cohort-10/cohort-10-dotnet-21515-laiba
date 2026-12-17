@@ -108,6 +108,24 @@ public class IdentityServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetUserRolesAsync_ExistingUser_ReturnsRoleNames()
+    {
+        var admin = await _sut.CreateUserAsync("Admin", "admin@example.com", Password, Roles.Admin, CancellationToken.None);
+
+        var roles = await _sut.GetUserRolesAsync(admin.Id, CancellationToken.None);
+
+        roles.Should().Equal(Roles.Admin);
+    }
+
+    [Fact]
+    public async Task GetUserRolesAsync_UnknownUser_ReturnsNull()
+    {
+        var roles = await _sut.GetUserRolesAsync(Guid.NewGuid(), CancellationToken.None);
+
+        roles.Should().BeNull();
+    }
+
+    [Fact]
     public async Task GetUsersAsync_SecondPage_ReturnsUsersOrderedByNameWithTotalCount()
     {
         foreach (var name in new[] { "Carol", "Alice", "Bob" })
