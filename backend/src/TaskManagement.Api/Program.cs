@@ -12,7 +12,8 @@ builder.Services.AddSerilog((services, configuration) => configuration
     .ReadFrom.Configuration(services.GetRequiredService<IConfiguration>())
     .ReadFrom.Services(services));
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddEnumsAsStrings();
 builder.Services.AddErrorHandling();
 builder.Services.AddOpenApi(options =>
 {
