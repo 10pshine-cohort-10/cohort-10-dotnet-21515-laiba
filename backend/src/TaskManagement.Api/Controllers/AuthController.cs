@@ -1,0 +1,55 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using TaskManagement.Api.Constants;
+using TaskManagement.Application.DTOs.Auth;
+using TaskManagement.Application.DTOs.Users;
+using TaskManagement.Application.Interfaces;
+
+namespace TaskManagement.Api.Controllers;
+
+/// <summary>
+/// Public registration and login endpoints.
+/// </summary>
+[ApiController]
+[Route(ApiRoutes.Auth)]
+[Produces("application/json")]
+public sealed class AuthController : ControllerBase
+{
+    private readonly IAuthService _authService;
+
+    /// <summary>
+    /// Creates the controller.
+    /// </summary>
+    public AuthController(IAuthService authService)
+    {
+        _authService = authService;
+    }
+
+    /// <summary>
+    /// Registers a new account. The account is always created with the User role.
+    /// </summary>
+    [HttpPost(ApiRoutes.Register)]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(UserDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<UserDto>> Register(RegisterRequest request, CancellationToken cancellationToken)
+    {
+        var user = await _authService.RegisterAsync(request, cancellationToken);
+        return StatusCode(StatusCodes.Status201Created, user);
+    }
+
+    /// <summary>
+    /// Authenticates with email and password and returns a JWT access token.
+    /// </summary>
+    [HttpPost(ApiRoutes.Login)]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<LoginResponse>> Login(LoginRequest request, CancellationToken cancellationToken)
+    {
+        var response = await _authService.LoginAsync(request, cancellationToken);
+        return Ok(response);
+    }
+}

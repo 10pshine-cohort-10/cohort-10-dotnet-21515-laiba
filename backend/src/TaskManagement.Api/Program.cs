@@ -1,39 +1,60 @@
 using Serilog;
+using TaskManagement.Api.Constants;
+using TaskManagement.Api.Extensions;
+using TaskManagement.Api.OpenApi;
+using TaskManagement.Application;
+using TaskManagement.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
-Log.Logger = new LoggerConfiguration()
-    .ReadFrom.Configuration(builder.Configuration)
-    .CreateLogger();
+// Logger is created per host from configuration, so each (test) host gets its own instance.
+builder.Services.AddSerilog((services, configuration) => configuration
+    .ReadFrom.Configuration(services.GetRequiredService<IConfiguration>())
+    .ReadFrom.Services(services));
 
-builder.Host.UseSerilog();
-
-// Add services to the container.
 builder.Services.AddControllers();
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+builder.Services.AddErrorHandling();
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer<BearerSecuritySchemeTransformer>();
+    options.AddOperationTransformer<BearerSecurityRequirementTransformer>();
+});
+
+builder.Services.AddApplication();
+builder.Services.AddInfrastructure();
+builder.Services.AddAdminSeedOptions();
+builder.Services.AddJwtAuthentication();
+builder.Services.AddAuthorizationPolicies();
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+// Request logging goes first so it records the final status code written by the exception handler.
+app.UseSerilogRequestLogging();
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
 }
 
 app.UseHttpsRedirection();
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
 
-app.MapGet("/health", () => Results.Ok(new { status = "Healthy" }));
+app.MapGet(ApiRoutes.Health, () => Results.Ok(new { status = "Healthy" }))
+    .AllowAnonymous();
 
 try
 {
-    app.Run();
+    await app.SeedIdentityAsync();
+    await app.RunAsync();
 }
-finally
+catch (Exception ex) when (ex is not HostAbortedException)
 {
-    Log.CloseAndFlush();
+    app.Logger.LogCritical(ex, "Application terminated unexpectedly");
+    throw;
 }
