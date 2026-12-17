@@ -31,6 +31,9 @@ internal static class SqliteDatabase
     /// </summary>
     public static void ReplaceDbContext(IServiceCollection services, SqliteConnection connection)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(connection);
+
         services.RemoveAll<DbContextOptions<AppDbContext>>();
         services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
         services.AddDbContext<AppDbContext>(options => options.UseSqlite(connection));

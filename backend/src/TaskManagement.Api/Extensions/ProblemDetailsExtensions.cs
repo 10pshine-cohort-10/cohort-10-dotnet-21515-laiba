@@ -15,6 +15,8 @@ public static class ProblemDetailsExtensions
     /// </summary>
     public static IServiceCollection AddErrorHandling(this IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+
         services.AddProblemDetails(options =>
             options.CustomizeProblemDetails = context =>
                 context.ProblemDetails.Extensions[TraceIdKey] = context.HttpContext.TraceIdentifier);

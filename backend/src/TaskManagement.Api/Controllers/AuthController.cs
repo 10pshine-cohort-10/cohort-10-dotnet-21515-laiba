@@ -30,14 +30,19 @@ public sealed class AuthController : ControllerBase
 
     /// <summary>
     /// Registers a new account. The account is always created with the User role.
+    /// Limited per client IP address.
     /// </summary>
     [HttpPost(ApiRoutes.Register)]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Register)]
     [ProducesResponseType(typeof(UserDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<UserDto>> Register(RegisterRequest request, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
         var user = await _authService.RegisterAsync(request, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, user);
     }
@@ -54,6 +59,8 @@ public sealed class AuthController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<LoginResponse>> Login(LoginRequest request, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
         var response = await _authService.LoginAsync(request, cancellationToken);
         return Ok(response);
     }

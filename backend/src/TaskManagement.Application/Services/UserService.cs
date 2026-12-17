@@ -30,6 +30,8 @@ public sealed class UserService : IUserService
         PaginationQuery query,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(query);
+
         await _paginationValidator.ValidateAndThrowAsync(query, cancellationToken);
 
         return await _identityService.GetUsersAsync(query.Page, query.PageSize, cancellationToken);

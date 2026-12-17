@@ -26,6 +26,8 @@ public class AuthEndpointsTests : IClassFixture<ApiFactory>
 
     public AuthEndpointsTests(ApiFactory factory)
     {
+        ArgumentNullException.ThrowIfNull(factory);
+
         _factory = factory;
         _client = factory.CreateClient();
     }
@@ -73,6 +75,43 @@ public class AuthEndpointsTests : IClassFixture<ApiFactory>
         (await userManager.Users.CountAsync()).Should().Be(1);
         (await userManager.GetUsersInRoleAsync(Roles.Admin)).Should().BeEmpty();
         (await userManager.GetUsersInRoleAsync(Roles.User)).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("a/b@example.com")]
+    [InlineData("o'neil@example.com")]
+    public async Task Register_EmailContainsValidSymbol_CreatesAccountThatCanLogIn(string email)
+    {
+        ArgumentNullException.ThrowIfNull(email);
+
+        var register = await _client.PostAsJsonAsync(RegisterUrl, new RegisterRequest("Jane", email, Password));
+        var login = await _client.PostAsJsonAsync(LoginUrl, new LoginRequest(email, Password));
+
+        register.StatusCode.Should().Be(HttpStatusCode.Created);
+        login.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Register_EmailContainsMarkup_Returns400()
+    {
+        var response = await _client.PostAsJsonAsync(RegisterUrl, new RegisterRequest("Jane", "<b>@example.com", Password));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Register_InvalidRequestAndClientAcceptsOnlyHtml_StillReturnsFieldErrors()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, RegisterUrl);
+        request.Headers.Add("Accept", "text/html");
+        request.Content = JsonContent.Create(new RegisterRequest("Jane", "not-an-email", Password));
+
+        var response = await _client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await ReadProblemAsync(response);
+        problem.GetProperty("errors").GetProperty("Email").GetArrayLength().Should().BeGreaterThan(0);
+        problem.GetProperty("traceId").GetString().Should().NotBeNullOrEmpty();
     }
 
     [Fact]
@@ -148,6 +187,8 @@ public class AuthEndpointsTests : IClassFixture<ApiFactory>
 
     private static async Task<JsonElement> ReadProblemAsync(HttpResponseMessage response)
     {
+        ArgumentNullException.ThrowIfNull(response);
+
         (response.Content.Headers.ContentType?.MediaType).Should().Be("application/problem+json");
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).Clone();
     }
@@ -159,7 +200,11 @@ public class AuthEndpointsTests : IClassFixture<ApiFactory>
 
     private sealed class NoAdminApiFactory : ApiFactory
     {
-        protected override void ConfigureTestServices(IServiceCollection services) =>
+        protected override void ConfigureTestServices(IServiceCollection services)
+        {
+            ArgumentNullException.ThrowIfNull(services);
+
             services.AddSingleton(Options.Create(new AdminSeedOptions()));
+        }
     }
 }

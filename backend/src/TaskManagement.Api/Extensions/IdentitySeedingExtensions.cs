@@ -12,6 +12,8 @@ public static class IdentitySeedingExtensions
     /// </summary>
     public static IServiceCollection AddAdminSeedOptions(this IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+
         services.AddOptions<AdminSeedOptions>()
             .BindConfiguration(AdminSeedOptions.SectionName);
 
@@ -23,6 +25,8 @@ public static class IdentitySeedingExtensions
     /// </summary>
     public static async Task SeedIdentityAsync(this WebApplication app, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(app);
+
         await using var scope = app.Services.CreateAsyncScope();
         var seeder = scope.ServiceProvider.GetRequiredService<IdentitySeeder>();
         await seeder.SeedAsync(cancellationToken);

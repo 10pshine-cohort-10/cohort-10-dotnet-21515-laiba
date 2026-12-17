@@ -2,7 +2,7 @@
 
 ## Base URL
 
-`http://localhost:5063` (Development, see `launchSettings.json`). The OpenAPI document is at `/openapi/v1.json` (Development only).
+`https://localhost:7132` (Development, `https` profile in `launchSettings.json`). Send passwords and tokens to this address only: a request sent to the plain HTTP address `http://localhost:5063` has already exposed them, even if it is then redirected to HTTPS. The OpenAPI document is at `/openapi/v1.json` (Development only).
 
 ## Authentication
 
@@ -31,7 +31,7 @@ Errors have an RFC 7807 ProblemDetails body with a `traceId`. Unexpected errors 
 }
 ```
 
-The content type is normally `application/problem+json`, with two exceptions:
+Errors raised by the application always have this full body, including the `errors` per field, whatever the `Accept` header says. The content type is normally `application/problem+json`, with two exceptions:
 
 - Requests rejected before they reach the application code - malformed JSON, a parameter of the wrong type (`?page=abc`) or an unsupported request media type (`415`) - return the same body labelled `application/json`.
 - Requests that match no API endpoint, such as an unknown route, return a short plain-text message without a `traceId` if the `Accept` header allows neither JSON type (e.g. `Accept: text/html`).
@@ -43,7 +43,7 @@ The content type is normally `application/problem+json`, with two exceptions:
 | 403 | Authenticated but not allowed (e.g. a User calling an Admin endpoint) |
 | 404 | Resource not found |
 | 409 | Email already registered |
-| 429 | Too many login attempts from this IP address; the `Retry-After` header says how many seconds to wait |
+| 429 | Too many login or registration attempts from this IP address; the `Retry-After` header says how many seconds to wait |
 | 500 | Unexpected error - generic message only; details are logged, never returned (outside Development) |
 
 ## Endpoints
@@ -61,7 +61,11 @@ The content type is normally `application/problem+json`, with two exceptions:
 
 Request: `{ "name": "Jane", "email": "jane@example.com", "password": "Str0ng!Pass" }`. Any `role` field is ignored.
 
-`201` -> `{ "id": "...", "name": "Jane", "email": "jane@example.com", "role": "User" }`. Errors: `400`, `409`.
+`201` -> `{ "id": "...", "name": "Jane", "email": "jane@example.com", "role": "User" }`. Errors: `400`, `409`, `429`.
+
+Each client IP address gets `RegisterRateLimit:PermitLimit` attempts (default 10, failed ones included) per `RegisterRateLimit:WindowSeconds` (default 600). This limit is separate from the login limit.
+
+The `409` reveals that an email is registered. This is an accepted risk, see ADR-004 in [decisions.md](decisions.md).
 
 ### POST /api/auth/login
 

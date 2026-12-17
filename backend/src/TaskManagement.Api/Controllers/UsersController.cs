@@ -55,6 +55,8 @@ public sealed class UsersController : ControllerBase
         [FromQuery] PaginationQuery query,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(query);
+
         var users = await _userService.GetUsersAsync(query, cancellationToken);
         return Ok(users);
     }

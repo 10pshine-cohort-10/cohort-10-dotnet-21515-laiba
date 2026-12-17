@@ -17,6 +17,10 @@ public sealed class IdentityService : IIdentityService
 {
     private const string PasswordErrorCodePrefix = "Password";
 
+    // Hash of a random value that nobody knows, used to spend the same time on unknown emails.
+    private static readonly string DummyPasswordHash =
+        new PasswordHasher<ApplicationUser>().HashPassword(new ApplicationUser(), Guid.NewGuid().ToString());
+
     private static readonly string[] DuplicateErrorCodes =
     [
         nameof(IdentityErrorDescriber.DuplicateEmail),
@@ -43,6 +47,8 @@ public sealed class IdentityService : IIdentityService
 
     public async Task<bool> EmailExistsAsync(string email, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(email);
+
         var normalizedEmail = _userManager.NormalizeEmail(email);
 
         return await _context.Users
@@ -57,6 +63,11 @@ public sealed class IdentityService : IIdentityService
         string role,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(email);
+        ArgumentNullException.ThrowIfNull(password);
+        ArgumentNullException.ThrowIfNull(role);
+
         var user = new ApplicationUser
         {
             Name = name,
@@ -99,8 +110,18 @@ public sealed class IdentityService : IIdentityService
         string password,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(email);
+        ArgumentNullException.ThrowIfNull(password);
+
         var user = await _userManager.FindByEmailAsync(email);
-        if (user is null || !await _userManager.CheckPasswordAsync(user, password))
+        if (user is null)
+        {
+            // Without this check a fast response would reveal that the email is not registered.
+            _userManager.PasswordHasher.VerifyHashedPassword(new ApplicationUser(), DummyPasswordHash, password);
+            return null;
+        }
+
+        if (!await _userManager.CheckPasswordAsync(user, password))
         {
             return null;
         }

@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using TaskManagement.Api.Extensions;
 using TaskManagement.Application.Exceptions;
 
 namespace TaskManagement.Api.Middleware;
@@ -44,6 +45,9 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
         Exception exception,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(httpContext);
+        ArgumentNullException.ThrowIfNull(exception);
+
         var problemDetails = CreateProblemDetails(exception);
 
         if (problemDetails.Status == StatusCodes.Status500InternalServerError)
@@ -58,11 +62,20 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
 
         httpContext.Response.StatusCode = problemDetails.Status!.Value;
 
-        return await _problemDetailsService.TryWriteAsync(new ProblemDetailsContext
+        var written = await _problemDetailsService.TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = httpContext,
             ProblemDetails = problemDetails,
         });
+
+        if (!written)
+        {
+            // The service writes nothing when the Accept header excludes JSON; send the same body anyway.
+            problemDetails.Extensions[ProblemDetailsExtensions.TraceIdKey] = httpContext.TraceIdentifier;
+            await TypedResults.Problem(problemDetails).ExecuteAsync(httpContext);
+        }
+
+        return true;
     }
 
     private ProblemDetails CreateProblemDetails(Exception exception) => exception switch

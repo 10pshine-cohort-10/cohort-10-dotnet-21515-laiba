@@ -32,19 +32,25 @@ public class ApiFactory : WebApplicationFactory<Program>
 
     protected virtual string EnvironmentName => Environments.Development;
 
-    // All test requests share one client address, so the limit is high unless a test is about the limit itself.
+    // All test requests share one client address, so the limits are high unless a test is about a limit itself.
     protected virtual int LoginPermitLimit => 10_000;
+
+    protected virtual int RegisterPermitLimit => 10_000;
 
     public const string UserPassword = "Str0ng!Pass";
 
     public async Task<string> CreateUserAndLoginAsync(string email)
     {
+        ArgumentNullException.ThrowIfNull(email);
+
         await CreateUserAsync(email);
         return await LoginAsync(email, UserPassword);
     }
 
     public async Task<UserDto> CreateUserAsync(string email)
     {
+        ArgumentNullException.ThrowIfNull(email);
+
         using var scope = Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<IIdentityService>()
             .CreateUserAsync("Test User", email, UserPassword, Roles.User, CancellationToken.None);
@@ -52,6 +58,9 @@ public class ApiFactory : WebApplicationFactory<Program>
 
     public async Task<string> LoginAsync(string email, string password)
     {
+        ArgumentNullException.ThrowIfNull(email);
+        ArgumentNullException.ThrowIfNull(password);
+
         using var client = CreateClient();
         var response = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, password));
         response.EnsureSuccessStatusCode();
@@ -62,6 +71,8 @@ public class ApiFactory : WebApplicationFactory<Program>
 
     public HttpClient CreateClientWithToken(string token)
     {
+        ArgumentNullException.ThrowIfNull(token);
+
         var client = CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client;
@@ -69,6 +80,8 @@ public class ApiFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         builder.UseEnvironment(EnvironmentName);
 
         builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
@@ -81,6 +94,7 @@ public class ApiFactory : WebApplicationFactory<Program>
                 ["AdminSeed:Email"] = AdminEmail,
                 ["AdminSeed:Password"] = AdminPassword,
                 ["LoginRateLimit:PermitLimit"] = LoginPermitLimit.ToString(CultureInfo.InvariantCulture),
+                ["RegisterRateLimit:PermitLimit"] = RegisterPermitLimit.ToString(CultureInfo.InvariantCulture),
                 ["Serilog:WriteTo:1:Args:configure:0:Args:path"] =
                     Path.Combine(Path.GetTempPath(), "taskmanagement-tests", "log-.txt"),
             }));
@@ -94,6 +108,7 @@ public class ApiFactory : WebApplicationFactory<Program>
 
     protected virtual void ConfigureTestServices(IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
     }
 
     protected override void Dispose(bool disposing)

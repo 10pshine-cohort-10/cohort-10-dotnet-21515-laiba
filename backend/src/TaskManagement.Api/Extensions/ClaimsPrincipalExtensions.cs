@@ -13,6 +13,8 @@ public static class ClaimsPrincipalExtensions
     /// </summary>
     public static Guid GetUserId(this ClaimsPrincipal principal)
     {
+        ArgumentNullException.ThrowIfNull(principal);
+
         var value = principal.FindFirstValue(AppClaimTypes.UserId);
 
         return Guid.TryParse(value, out var userId)

@@ -29,6 +29,11 @@ public class RegisterRequestValidatorTests
         string password,
         string expectedProperty)
     {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(email);
+        ArgumentNullException.ThrowIfNull(password);
+        ArgumentNullException.ThrowIfNull(expectedProperty);
+
         var result = _sut.Validate(new RegisterRequest(name, email, password));
 
         result.IsValid.Should().BeFalse();

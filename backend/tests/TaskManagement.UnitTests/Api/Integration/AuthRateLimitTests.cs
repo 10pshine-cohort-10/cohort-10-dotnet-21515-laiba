@@ -12,15 +12,18 @@ namespace TaskManagement.UnitTests.Api.Integration;
 /// <summary>
 /// Each test uses its own client addresses, because the limiter's state lives as long as the shared factory.
 /// </summary>
-public class LoginRateLimitTests : IClassFixture<LoginRateLimitTests.RateLimitedApiFactory>
+public class AuthRateLimitTests : IClassFixture<AuthRateLimitTests.RateLimitedApiFactory>
 {
     private const string LoginUrl = "/api/auth/login";
+    private const string RegisterUrl = "/api/auth/register";
     private const int PermitLimit = 3;
 
     private readonly RateLimitedApiFactory _factory;
 
-    public LoginRateLimitTests(RateLimitedApiFactory factory)
+    public AuthRateLimitTests(RateLimitedApiFactory factory)
     {
+        ArgumentNullException.ThrowIfNull(factory);
+
         _factory = factory;
     }
 
@@ -84,6 +87,9 @@ public class LoginRateLimitTests : IClassFixture<LoginRateLimitTests.RateLimited
         string secondAddress,
         HttpStatusCode expected)
     {
+        ArgumentNullException.ThrowIfNull(firstAddress);
+        ArgumentNullException.ThrowIfNull(secondAddress);
+
         await UseAllPermitsAsync(CreateClient(firstAddress));
 
         var response = await AttemptLoginAsync(CreateClient(secondAddress));
@@ -100,11 +106,30 @@ public class LoginRateLimitTests : IClassFixture<LoginRateLimitTests.RateLimited
 
         var health = await client.GetAsync("/health");
         var register = await client.PostAsJsonAsync(
-            "/api/auth/register",
+            RegisterUrl,
             new RegisterRequest("Jane", "not-limited@example.com", ApiFactory.UserPassword));
 
         health.StatusCode.Should().Be(HttpStatusCode.OK);
         register.StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task Register_LimitExceeded_Returns429WithRetryAfterAndLoginStaysAvailable()
+    {
+        var client = CreateClient("203.0.113.8");
+        var invalidRequest = new RegisterRequest(string.Empty, string.Empty, string.Empty);
+        for (var attempt = 0; attempt < PermitLimit; attempt++)
+        {
+            var allowed = await client.PostAsJsonAsync(RegisterUrl, invalidRequest);
+            allowed.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        var response = await client.PostAsJsonAsync(RegisterUrl, invalidRequest);
+
+        response.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        (response.Content.Headers.ContentType?.MediaType).Should().Be("application/problem+json");
+        (response.Headers.RetryAfter?.Delta).Should().BePositive();
+        (await AttemptLoginAsync(client)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     private static async Task UseAllPermitsAsync(HttpClient client)
@@ -126,14 +151,20 @@ public class LoginRateLimitTests : IClassFixture<LoginRateLimitTests.RateLimited
     }
 
     /// <summary>
-    /// Low login limit, with the connection address chosen per request.
+    /// Low login and registration limits, with the connection address chosen per request.
     /// </summary>
     public sealed class RateLimitedApiFactory : ApiFactory
     {
         protected override int LoginPermitLimit => PermitLimit;
 
-        protected override void ConfigureTestServices(IServiceCollection services) =>
+        protected override int RegisterPermitLimit => PermitLimit;
+
+        protected override void ConfigureTestServices(IServiceCollection services)
+        {
+            ArgumentNullException.ThrowIfNull(services);
+
             services.AddSingleton<IStartupFilter, RemoteAddressFilter>();
+        }
     }
 
     /// <summary>
@@ -143,18 +174,23 @@ public class LoginRateLimitTests : IClassFixture<LoginRateLimitTests.RateLimited
     {
         public const string HeaderName = "X-Test-Remote-Address";
 
-        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
         {
-            app.Use((context, nextMiddleware) =>
-            {
-                if (IPAddress.TryParse(context.Request.Headers[HeaderName], out var address))
-                {
-                    context.Connection.RemoteIpAddress = address;
-                }
+            ArgumentNullException.ThrowIfNull(next);
 
-                return nextMiddleware(context);
-            });
-            next(app);
-        };
+            return app =>
+            {
+                app.Use((context, nextMiddleware) =>
+                {
+                    if (IPAddress.TryParse(context.Request.Headers[HeaderName], out var address))
+                    {
+                        context.Connection.RemoteIpAddress = address;
+                    }
+
+                    return nextMiddleware(context);
+                });
+                next(app);
+            };
+        }
     }
 }

@@ -21,6 +21,8 @@ public class UsersEndpointsTests : IClassFixture<ApiFactory>
 
     public UsersEndpointsTests(ApiFactory factory)
     {
+        ArgumentNullException.ThrowIfNull(factory);
+
         _factory = factory;
     }
 
@@ -50,6 +52,9 @@ public class UsersEndpointsTests : IClassFixture<ApiFactory>
     [InlineData("text/html", "text/plain")]
     public async Task UnknownRoute_ValidToken_Returns404InFormatTheClientAccepts(string accept, string expectedMediaType)
     {
+        ArgumentNullException.ThrowIfNull(accept);
+        ArgumentNullException.ThrowIfNull(expectedMediaType);
+
         var token = await _factory.LoginAsync(ApiFactory.AdminEmail, ApiFactory.AdminPassword);
         var client = _factory.CreateClientWithToken(token);
         client.DefaultRequestHeaders.Add("Accept", accept);

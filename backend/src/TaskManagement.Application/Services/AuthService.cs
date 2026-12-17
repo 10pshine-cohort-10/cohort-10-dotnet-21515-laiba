@@ -39,6 +39,8 @@ public sealed class AuthService : IAuthService
 
     public async Task<UserDto> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
         var validation = await _registerValidator.ValidateAsync(request, cancellationToken);
         if (!validation.IsValid)
         {
@@ -67,6 +69,8 @@ public sealed class AuthService : IAuthService
 
     public async Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
         await _loginValidator.ValidateAndThrowAsync(request, cancellationToken);
 
         var user = await _identityService.ValidateCredentialsAsync(

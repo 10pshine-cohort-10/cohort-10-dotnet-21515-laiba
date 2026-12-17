@@ -12,6 +12,10 @@ internal static class DbExceptionClassifier
     private const int UniqueIndexViolation = 2601;
     private const int UniqueConstraintViolation = 2627;
 
-    public static bool IsUniqueConstraintViolation(DbUpdateException exception) =>
-        exception.InnerException is SqlException { Number: UniqueIndexViolation or UniqueConstraintViolation };
+    public static bool IsUniqueConstraintViolation(DbUpdateException exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        return exception.InnerException is SqlException { Number: UniqueIndexViolation or UniqueConstraintViolation };
+    }
 }

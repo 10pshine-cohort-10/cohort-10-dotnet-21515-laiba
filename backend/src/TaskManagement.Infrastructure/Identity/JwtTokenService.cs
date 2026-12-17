@@ -27,6 +27,8 @@ public sealed class JwtTokenService : ITokenService
 
     public LoginResponse CreateAccessToken(UserDto user)
     {
+        ArgumentNullException.ThrowIfNull(user);
+
         var issuedAt = _timeProvider.GetUtcNow().UtcDateTime;
         var expiresAt = issuedAt.AddMinutes(_options.AccessTokenLifetimeMinutes);
 

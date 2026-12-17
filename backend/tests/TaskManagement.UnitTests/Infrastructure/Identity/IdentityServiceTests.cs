@@ -2,6 +2,8 @@ using FluentAssertions;
 using FluentValidation;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
 using TaskManagement.Application.DTOs.Users;
 using TaskManagement.Application.Exceptions;
 using TaskManagement.Application.Interfaces;
@@ -98,6 +100,20 @@ public class IdentityServiceTests : IAsyncLifetime
         var result = await _sut.ValidateCredentialsAsync("nobody@example.com", Password, CancellationToken.None);
 
         result.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ValidateCredentialsAsync_UnknownEmail_StillVerifiesThePasswordOnce()
+    {
+        var hasher = new Mock<IPasswordHasher<ApplicationUser>>();
+        await using var host = new IdentityTestHost(services => services.AddSingleton(hasher.Object));
+
+        await host.Get<IIdentityService>()
+            .ValidateCredentialsAsync("nobody@example.com", Password, CancellationToken.None);
+
+        hasher.Verify(
+            h => h.VerifyHashedPassword(It.IsAny<ApplicationUser>(), It.IsAny<string>(), Password),
+            Times.Once);
     }
 
     [Fact]

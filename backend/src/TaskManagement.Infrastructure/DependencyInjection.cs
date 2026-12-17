@@ -16,6 +16,8 @@ public static class DependencyInjection
 
     public static IServiceCollection AddInfrastructure(this IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+
         services.AddDbContext<AppDbContext>((serviceProvider, options) =>
         {
             var connectionString = serviceProvider.GetRequiredService<IConfiguration>()
@@ -34,6 +36,9 @@ public static class DependencyInjection
             .AddIdentityCore<ApplicationUser>(options =>
             {
                 options.User.RequireUniqueEmail = true;
+
+                // The email is also the username, so allow the symbols that are valid in an email address.
+                options.User.AllowedUserNameCharacters += "!#$%&'*/=?^`{|}~";
 
                 options.Password.RequiredLength = UserConstraints.PasswordMinLength;
                 options.Password.RequireDigit = true;

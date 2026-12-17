@@ -24,6 +24,10 @@ public class LoginRequestValidatorTests
         string password,
         string expectedProperty)
     {
+        ArgumentNullException.ThrowIfNull(email);
+        ArgumentNullException.ThrowIfNull(password);
+        ArgumentNullException.ThrowIfNull(expectedProperty);
+
         var result = _sut.Validate(new LoginRequest(email, password));
 
         result.Errors.Should().ContainSingle(e => e.PropertyName == expectedProperty);

@@ -13,6 +13,8 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+
         services.TryAddSingleton(TimeProvider.System);
 
         services.AddScoped<IAuthService, AuthService>();

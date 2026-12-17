@@ -20,6 +20,8 @@ public class ExceptionHandlingTests : IClassFixture<ExceptionHandlingTests.Produ
 
     public ExceptionHandlingTests(ProductionApiFactory factory)
     {
+        ArgumentNullException.ThrowIfNull(factory);
+
         _factory = factory;
     }
 
@@ -59,6 +61,8 @@ public class ExceptionHandlingTests : IClassFixture<ExceptionHandlingTests.Produ
 
         protected override void ConfigureTestServices(IServiceCollection services)
         {
+            ArgumentNullException.ThrowIfNull(services);
+
             var failingService = new Mock<IUserService>();
             failingService
                 .Setup(s => s.GetUsersAsync(It.IsAny<PaginationQuery>(), It.IsAny<CancellationToken>()))

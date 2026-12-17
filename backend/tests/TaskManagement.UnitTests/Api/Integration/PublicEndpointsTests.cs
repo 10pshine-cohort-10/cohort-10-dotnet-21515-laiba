@@ -11,6 +11,8 @@ public class PublicEndpointsTests : IClassFixture<ApiFactory>
 
     public PublicEndpointsTests(ApiFactory factory)
     {
+        ArgumentNullException.ThrowIfNull(factory);
+
         _client = factory.CreateClient();
     }
 

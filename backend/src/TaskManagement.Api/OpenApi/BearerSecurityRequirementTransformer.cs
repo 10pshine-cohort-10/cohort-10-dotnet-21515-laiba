@@ -15,6 +15,9 @@ internal sealed class BearerSecurityRequirementTransformer : IOpenApiOperationTr
         OpenApiOperationTransformerContext context,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(context);
+
         var allowsAnonymous = context.Description.ActionDescriptor.EndpointMetadata
             .OfType<IAllowAnonymous>()
             .Any();

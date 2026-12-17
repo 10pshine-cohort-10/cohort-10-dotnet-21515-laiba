@@ -26,7 +26,7 @@ builder.Services.AddInfrastructure();
 builder.Services.AddAdminSeedOptions();
 builder.Services.AddJwtAuthentication();
 builder.Services.AddAuthorizationPolicies();
-builder.Services.AddLoginRateLimiting();
+builder.Services.AddAuthRateLimiting();
 
 // Disposed on every exit path, including failed seeding, so the asynchronous log sinks are flushed.
 await using var app = builder.Build();

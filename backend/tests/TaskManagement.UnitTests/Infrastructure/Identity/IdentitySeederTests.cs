@@ -193,11 +193,23 @@ public class IdentitySeederTests : IAsyncLifetime
     /// <summary>
     /// Plays another app instance: while the seeder is creating a role, it saves the same role first.
     /// </summary>
-    private sealed class CompetingInstance(IServiceScopeFactory scopeFactory) : IRoleValidator<IdentityRole<Guid>>
+    private sealed class CompetingInstance : IRoleValidator<IdentityRole<Guid>>
     {
+        private readonly IServiceScopeFactory _scopeFactory;
+
+        public CompetingInstance(IServiceScopeFactory scopeFactory)
+        {
+            ArgumentNullException.ThrowIfNull(scopeFactory);
+
+            _scopeFactory = scopeFactory;
+        }
+
         public async Task<IdentityResult> ValidateAsync(RoleManager<IdentityRole<Guid>> manager, IdentityRole<Guid> role)
         {
-            await using var scope = scopeFactory.CreateAsyncScope();
+            ArgumentNullException.ThrowIfNull(manager);
+            ArgumentNullException.ThrowIfNull(role);
+
+            await using var scope = _scopeFactory.CreateAsyncScope();
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             context.Roles.Add(new IdentityRole<Guid>
             {
@@ -213,7 +225,12 @@ public class IdentitySeederTests : IAsyncLifetime
 
     private sealed class RejectingRoleValidator : IRoleValidator<IdentityRole<Guid>>
     {
-        public Task<IdentityResult> ValidateAsync(RoleManager<IdentityRole<Guid>> manager, IdentityRole<Guid> role) =>
-            Task.FromResult(IdentityResult.Failed(new IdentityError { Code = "Rejected" }));
+        public Task<IdentityResult> ValidateAsync(RoleManager<IdentityRole<Guid>> manager, IdentityRole<Guid> role)
+        {
+            ArgumentNullException.ThrowIfNull(manager);
+            ArgumentNullException.ThrowIfNull(role);
+
+            return Task.FromResult(IdentityResult.Failed(new IdentityError { Code = "Rejected" }));
+        }
     }
 }

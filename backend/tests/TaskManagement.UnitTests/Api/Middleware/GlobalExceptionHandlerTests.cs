@@ -32,6 +32,8 @@ public class GlobalExceptionHandlerTests
     [MemberData(nameof(MappedExceptions))]
     public async Task TryHandleAsync_Exception_WritesProblemDetailsWithStatusAndTraceId(Exception exception, int expectedStatus)
     {
+        ArgumentNullException.ThrowIfNull(exception);
+
         var (handled, context, body) = await HandleAsync(exception, Environments.Production);
 
         handled.Should().BeTrue();
@@ -40,6 +42,21 @@ public class GlobalExceptionHandlerTests
         body.GetProperty("status").GetInt32().Should().Be(expectedStatus);
         body.GetProperty("title").GetString().Should().NotBeNullOrEmpty();
         body.GetProperty(ProblemDetailsExtensions.TraceIdKey).GetString().Should().Be(TraceId);
+    }
+
+    [Theory]
+    [MemberData(nameof(MappedExceptions))]
+    public async Task TryHandleAsync_ClientAcceptsOnlyHtml_WritesSameBodyAsForJson(Exception exception, int expectedStatus)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        var (_, _, jsonBody) = await HandleAsync(exception, Environments.Production);
+        var (handled, context, body) = await HandleAsync(exception, Environments.Production, accept: "text/html");
+
+        handled.Should().BeTrue();
+        context.Response.StatusCode.Should().Be(expectedStatus);
+        context.Response.ContentType.Should().Be("application/problem+json");
+        JsonElement.DeepEquals(body, jsonBody).Should().BeTrue();
     }
 
     [Fact]
@@ -73,7 +90,8 @@ public class GlobalExceptionHandlerTests
 
     private static async Task<(bool Handled, HttpContext Context, JsonElement Body)> HandleAsync(
         Exception exception,
-        string environmentName)
+        string environmentName,
+        string accept = "application/json")
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -88,6 +106,7 @@ public class GlobalExceptionHandlerTests
             RequestServices = provider,
             TraceIdentifier = TraceId,
         };
+        context.Request.Headers.Accept = accept;
         context.Response.Body = new MemoryStream();
 
         var sut = new GlobalExceptionHandler(

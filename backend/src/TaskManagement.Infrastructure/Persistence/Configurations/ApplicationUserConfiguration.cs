@@ -9,6 +9,8 @@ public sealed class ApplicationUserConfiguration : IEntityTypeConfiguration<Appl
 {
     public void Configure(EntityTypeBuilder<ApplicationUser> builder)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         builder.Property(u => u.Name)
             .IsRequired()
             .HasMaxLength(UserConstraints.NameMaxLength);

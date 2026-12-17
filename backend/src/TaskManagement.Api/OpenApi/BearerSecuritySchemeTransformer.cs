@@ -15,6 +15,9 @@ internal sealed class BearerSecuritySchemeTransformer : IOpenApiDocumentTransfor
         OpenApiDocumentTransformerContext context,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(context);
+
         document.AddComponent(SchemeName, new OpenApiSecurityScheme
         {
             Type = SecuritySchemeType.Http,

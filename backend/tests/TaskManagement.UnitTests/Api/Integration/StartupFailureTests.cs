@@ -41,6 +41,8 @@ public class StartupFailureTests
 
         protected override void ConfigureTestServices(IServiceCollection services)
         {
+            ArgumentNullException.ThrowIfNull(services);
+
             services.AddSingleton<ILogEventSink>(_ => Sink);
 
             // A database without any tables, as when migrations have not been applied.
@@ -56,8 +58,12 @@ public class StartupFailureTests
 
         protected override int LoginPermitLimit => 0;
 
-        protected override void ConfigureTestServices(IServiceCollection services) =>
+        protected override void ConfigureTestServices(IServiceCollection services)
+        {
+            ArgumentNullException.ThrowIfNull(services);
+
             services.AddSingleton<ILogEventSink>(_ => Sink);
+        }
     }
 
     private sealed class RecordingSink : ILogEventSink, IDisposable
@@ -68,6 +74,8 @@ public class StartupFailureTests
 
         public void Emit(LogEvent logEvent)
         {
+            ArgumentNullException.ThrowIfNull(logEvent);
+
             if (logEvent.Level == LogEventLevel.Fatal && !Disposed)
             {
                 FatalLoggedBeforeDispose = true;

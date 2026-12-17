@@ -7,4 +7,7 @@ public static class RateLimitPolicies
 {
     /// <summary>Limits login attempts per client IP address.</summary>
     public const string Login = "Login";
+
+    /// <summary>Limits registration attempts per client IP address.</summary>
+    public const string Register = "Register";
 }
