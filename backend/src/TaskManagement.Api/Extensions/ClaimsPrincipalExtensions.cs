@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using TaskManagement.Application.Constants;
+using TaskManagement.Application.Models;
+using TaskManagement.Domain.Constants;
 
 namespace TaskManagement.Api.Extensions;
 
@@ -21,4 +23,10 @@ public static class ClaimsPrincipalExtensions
             ? userId
             : throw new InvalidOperationException("The authenticated principal has no valid user id claim.");
     }
+
+    /// <summary>
+    /// Describes the caller (id and whether they are an Admin) for the Application layer.
+    /// </summary>
+    public static RequestingUser ToRequestingUser(this ClaimsPrincipal principal) =>
+        new(principal.GetUserId(), principal.IsInRole(Roles.Admin));
 }
