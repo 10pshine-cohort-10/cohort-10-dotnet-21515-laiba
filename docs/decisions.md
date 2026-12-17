@@ -32,3 +32,39 @@
 **Decision**: Pin `typescript` to `5.9.3` (latest stable 5.x) in `frontend/package.json` instead of the scaffolded 7.x.
 
 **Reasons**: `typescript-eslint@8.73.0` (the latest available) declares a peer dependency of `typescript >=4.8.4 <6.1.0` - it does not yet support the TypeScript 7 line. 5.9.3 is the latest version that satisfies that range and is fully supported by the rest of the approved frontend tooling (ESLint, Vitest, Testing Library). Revisit this pin once `typescript-eslint` adds TypeScript 7 support.
+
+## ADR-004: Authentication with ASP.NET Core Identity and JWT
+
+**Status**: Accepted
+
+**Decision**:
+- `ApplicationUser : IdentityUser<Guid>` lives in **Infrastructure**, not Domain. Application talks to it only through `IIdentityService`, so Domain/Application stay free of Identity/EF types.
+- Identity is registered with `AddIdentityCore` (not `AddIdentity`) so no cookie scheme is added - unauthenticated API calls get `401` instead of a login redirect.
+- Stateless JWT bearer access tokens (HS256, default 60 minutes), no refresh tokens. The signing key comes from user-secrets; startup fails if it is missing or shorter than 32 characters.
+- A fallback authorization policy requires an authenticated user everywhere; only register, login, `/health` and the Development-only OpenAPI document are `[AllowAnonymous]`. Admin endpoints use the `AdminOnly` policy.
+- Public registration always assigns the `User` role; `RegisterRequest` has no role field. The Admin account is seeded from user-secrets and is never auto-promoted from an existing account.
+- Account lockout is intentionally not enabled in this phase.
+
+**Reasons**: Identity provides a vetted password hasher (PBKDF2) and user store; JWT keeps the API stateless for the React client; the fallback policy makes "authenticated by default" the safe default so a new endpoint can't be left public by accident.
+
+## ADR-005: .NET 10.0.16 servicing update and Serilog.AspNetCore 10.0.0
+
+**Status**: Accepted
+
+**Context**: NuGet audit reported DoS advisories (GHSA-47j5-f64q-w7xc, GHSA-fq9x-gv3c-8fxr, GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89) in the 10.0.15 Microsoft packages, the transitive `Microsoft.Bcl.Cryptography` 10.0.2, and `System.Text.Json` 11.0.0 pulled in by `Serilog.AspNetCore` 11.0.0. With `TreatWarningsAsErrors` these break restore.
+
+**Decision**: Move all Microsoft packages to 10.0.16, pin `Microsoft.Bcl.Cryptography` 10.0.16 in Infrastructure, and use `Serilog.AspNetCore` 10.0.0 (matches net10, avoids the 11.x `Microsoft.Extensions` packages).
+
+## ADR-006: Task ownership and visibility
+
+**Status**: Accepted
+
+**Decision**:
+- Admins create, edit, reassign, unassign and delete tasks; the assigned User can only view their tasks and change the status.
+- Visibility is enforced in two layers: `TaskService` passes a scope (`RequestingUser.TaskScope` - the caller's id for a User, `null` for an Admin) to `TaskRepository`, which applies it inside every task query (`WHERE AssignedToUserId = @userId`). Controllers only translate the validated token into a `RequestingUser`. Admin-only service methods also check the role themselves (`ForbiddenException` -> 403) in addition to the `AdminOnly` policy.
+- A User requesting a task that is not assigned to them gets `404`, not `403`, so the API does not reveal which task ids exist.
+- Only users in the `User` role (and not `Admin`) can be assigned. The assignee's roles are only re-checked when the assignee changes.
+- The past-due-date rule lives in `TaskService` (not the validator) because on update it depends on the stored due date: an overdue task stays editable while its date is unchanged.
+- Enums are stored and serialized by name. Enum values start at 1 so a missing value (0) fails validation instead of silently defaulting.
+- Categories are seeded reference data with fixed ids; no category management API in this phase.
+- No optimistic concurrency: last save wins.
