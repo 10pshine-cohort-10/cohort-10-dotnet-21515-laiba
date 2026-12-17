@@ -60,3 +60,17 @@
 **Context**: NuGet audit reported DoS advisories (GHSA-47j5-f64q-w7xc, GHSA-fq9x-gv3c-8fxr, GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89) in the 10.0.15 Microsoft packages, the transitive `Microsoft.Bcl.Cryptography` 10.0.2, and `System.Text.Json` 11.0.0 pulled in by `Serilog.AspNetCore` 11.0.0. With `TreatWarningsAsErrors` these break restore.
 
 **Decision**: Move all Microsoft packages to 10.0.16, pin `Microsoft.Bcl.Cryptography` 10.0.16 in Infrastructure, and use `Serilog.AspNetCore` 10.0.0 (matches net10, avoids the 11.x `Microsoft.Extensions` packages).
+
+## ADR-006: Task ownership and visibility
+
+**Status**: Accepted
+
+**Decision**:
+- Admins create, edit, reassign, unassign and delete tasks; the assigned User can only view their tasks and change the status.
+- Visibility is enforced in two layers: `TaskService` passes a scope (`RequestingUser.TaskScope` - the caller's id for a User, `null` for an Admin) to `TaskRepository`, which applies it inside every task query (`WHERE AssignedToUserId = @userId`). Controllers only translate the validated token into a `RequestingUser`. Admin-only service methods also check the role themselves (`ForbiddenException` -> 403) in addition to the `AdminOnly` policy.
+- A User requesting a task that is not assigned to them gets `404`, not `403`, so the API does not reveal which task ids exist.
+- Only users in the `User` role (and not `Admin`) can be assigned. The assignee's roles are only re-checked when the assignee changes.
+- The past-due-date rule lives in `TaskService` (not the validator) because on update it depends on the stored due date: an overdue task stays editable while its date is unchanged.
+- Enums are stored and serialized by name. Enum values start at 1 so a missing value (0) fails validation instead of silently defaulting.
+- Categories are seeded reference data with fixed ids; no category management API in this phase.
+- No optimistic concurrency: last save wins.
