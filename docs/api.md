@@ -2,9 +2,73 @@
 
 ## Base URL
 
+`http://localhost:5063` (Development, see `launchSettings.json`). The OpenAPI document is at `/openapi/v1.json` (Development only).
+
 ## Authentication
+
+JWT bearer tokens. Call `POST /api/auth/login` and send the returned token on every other request:
+
+```
+Authorization: Bearer <accessToken>
+```
+
+- Tokens are signed with HS256 and validated for signature, issuer, audience and expiry (no clock skew). Lifetime is `Jwt:AccessTokenLifetimeMinutes` (default 60).
+- Claims: `sub` (user id), `email`, `role` (`Admin` or `User`), `jti`.
+- Every endpoint requires a valid token unless listed as public below (fallback authorization policy).
+- Missing/invalid/expired token -> `401`. Valid token without the required role -> `403`.
+
+## Errors
+
+All errors use RFC 7807 ProblemDetails (`application/problem+json`) and include a `traceId` that matches the server log:
+
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+  "title": "Conflict",
+  "status": 409,
+  "detail": "An account with this email already exists.",
+  "traceId": "0HN..."
+}
+```
+
+| Status | When |
+| --- | --- |
+| 400 | Validation failed (`errors` lists messages per field) |
+| 401 | Missing/invalid token, or invalid login credentials (always `"Invalid email or password."`) |
+| 403 | Authenticated but not allowed (e.g. a User calling an Admin endpoint) |
+| 404 | Resource not found |
+| 409 | Email already registered |
+| 500 | Unexpected error - generic message only; details are logged, never returned (outside Development) |
 
 ## Endpoints
 
 | Method | Route | Description | Auth required |
 | ------ | ----- | ----------- | -------------- |
+| POST | `/api/auth/register` | Register a new account (always role `User`) | Public |
+| POST | `/api/auth/login` | Exchange email + password for an access token | Public |
+| GET | `/api/users/me` | Current user's profile | Any authenticated user |
+| GET | `/api/users?page=1&pageSize=20` | Paged list of users (id, name, email) | Admin |
+| GET | `/health` | Health check | Public |
+| GET | `/openapi/v1.json` | OpenAPI document (Development only) | Public |
+
+### POST /api/auth/register
+
+Request: `{ "name": "Jane", "email": "jane@example.com", "password": "Str0ng!Pass" }`. Any `role` field is ignored.
+
+`201` -> `{ "id": "...", "name": "Jane", "email": "jane@example.com", "role": "User" }`. Errors: `400`, `409`.
+
+### POST /api/auth/login
+
+Request: `{ "email": "jane@example.com", "password": "Str0ng!Pass" }`.
+
+`200` -> `{ "accessToken": "...", "tokenType": "Bearer", "expiresAtUtc": "..." }`. Errors: `400`, `401`.
+
+### GET /api/users/me
+
+`200` -> `{ "id", "name", "email", "role" }`. The user id comes from the token only. Errors: `401`, `404`.
+
+### GET /api/users
+
+Query: `page` (default 1, min 1), `pageSize` (default 20, 1-100).
+
+`200` -> `{ "items": [{ "id", "name", "email" }], "page", "pageSize", "totalCount", "totalPages" }`. Errors: `400`, `401`, `403`.
