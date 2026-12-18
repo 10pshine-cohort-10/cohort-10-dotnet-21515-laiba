@@ -61,7 +61,7 @@ Secrets are never committed. `appsettings.json` only holds non-secret settings a
    dotnet user-secrets set 'AdminSeed:Name' 'Administrator' --project backend/src/TaskManagement.Api   # optional
    ```
 
-   On startup the app creates the `Admin` and `User` roles and, if both `AdminSeed:Email` and `AdminSeed:Password` are set, an Admin account. **If either secret is missing, no Admin account is seeded** - the app still starts and logs a warning, and any Admin already in the database keeps working. Seeding never overwrites an existing account and never promotes an existing non-admin account that happens to use the configured email.
+   On startup the app creates the `Admin` and `User` roles and, if both `AdminSeed:Email` and `AdminSeed:Password` are set, an Admin account. **If either secret is missing, no Admin account is seeded** - the app still starts and logs a warning, and any Admin already in the database keeps working. Seeding is create-only: it never overwrites an existing account or promotes an existing non-admin account that happens to use the configured email. If an Admin is created before a later startup failure, it remains in the database; changing `AdminSeed:Password` will not reset its password. For local development when the original password is unavailable, back up any needed data, recreate the local development database, apply migrations with the command below, and restart the API with the intended Admin credentials. This removes all data in that local database; do not use this recovery procedure for production data.
 4. **Apply migrations and run**:
 
    ```bash
@@ -72,7 +72,7 @@ Secrets are never committed. `appsettings.json` only holds non-secret settings a
 
 Password policy: 8 to 128 characters with an uppercase letter, a lowercase letter, a digit and a symbol.
 
-The API listens on `https://localhost:7132`. Always use this address: without `--launch-profile https` the app serves plain HTTP only (`http://localhost:5063`), and passwords and tokens are sent unencrypted. `/health` is public; the OpenAPI document at `/openapi/v1.json` is served in Development only. See [docs/api.md](docs/api.md) for the endpoints.
+The API listens on `https://localhost:7132`. Send credentials and tokens only over HTTPS. The HTTP endpoint (`http://localhost:5063`) is loopback-only for local development and does not encrypt traffic. Update any existing frontend `.env` that uses this HTTP URL so `VITE_API_BASE_URL` is `https://localhost:7132`. `/health` is public; the OpenAPI document at `/openapi/v1.json` is served in Development only. See [docs/api.md](docs/api.md) for the endpoints.
 
 ### Frontend _(planned - follow-up PR)_
 

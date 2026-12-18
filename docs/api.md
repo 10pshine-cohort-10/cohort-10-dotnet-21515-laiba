@@ -2,7 +2,7 @@
 
 ## Base URL
 
-`https://localhost:7132` (Development, `https` profile in `launchSettings.json`). Send passwords and tokens to this address only: a request sent to the plain HTTP address `http://localhost:5063` has already exposed them, even if it is then redirected to HTTPS. The OpenAPI document is at `/openapi/v1.json` (Development only).
+`https://localhost:7132` (Development, `https` profile in `launchSettings.json`). Send passwords and tokens only over HTTPS. The HTTP endpoint `http://localhost:5063` is loopback-only for local development and does not encrypt traffic. If an existing frontend `.env` uses that HTTP URL, update `VITE_API_BASE_URL` to `https://localhost:7132`. The OpenAPI document is at `/openapi/v1.json` (Development only).
 
 ## Authentication
 
