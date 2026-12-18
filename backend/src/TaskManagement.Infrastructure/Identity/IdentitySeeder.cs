@@ -140,10 +140,23 @@ public sealed class IdentitySeeder
             return;
         }
 
+        var adminName = string.IsNullOrWhiteSpace(_adminOptions.Name)
+            ? AdminSeedOptions.DefaultName
+            : _adminOptions.Name.Trim();
+
+        if (adminName.Length > UserConstraints.NameMaxLength)
+        {
+            _logger.LogWarning(
+                "Admin account not seeded: {NameKey} is longer than the maximum of {MaxLength} characters",
+                $"{AdminSeedOptions.SectionName}:{nameof(AdminSeedOptions.Name)}",
+                UserConstraints.NameMaxLength);
+            return;
+        }
+
         try
         {
             var admin = await _identityService.CreateUserAsync(
-                string.IsNullOrWhiteSpace(_adminOptions.Name) ? AdminSeedOptions.DefaultName : _adminOptions.Name.Trim(),
+                adminName,
                 _adminOptions.Email.Trim(),
                 _adminOptions.Password,
                 Roles.Admin,

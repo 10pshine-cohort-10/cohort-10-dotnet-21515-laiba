@@ -112,6 +112,22 @@ public class IdentitySeederTests : IAsyncLifetime
         VerifyWarningLogged();
     }
 
+    [Fact]
+    public async Task SeedAsync_AdminNameAboveMaximumLength_CreatesNoAdminAndLogsWarning()
+    {
+        var options = new AdminSeedOptions
+        {
+            Email = AdminEmail,
+            Password = AdminPassword,
+            Name = new string('A', UserConstraints.NameMaxLength + 1),
+        };
+
+        await CreateSeeder(options).SeedAsync(CancellationToken.None);
+
+        (await UserManager.FindByEmailAsync(AdminEmail)).Should().BeNull();
+        VerifyWarningLogged();
+    }
+
     /// <summary>
     /// The other instance creates each role either before Identity's duplicate check (which then reports
     /// DuplicateRoleName) or after it (so the insert violates the unique index).

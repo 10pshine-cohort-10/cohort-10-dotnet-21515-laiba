@@ -31,7 +31,7 @@ Errors have an RFC 7807 ProblemDetails body with a `traceId`. Unexpected errors 
 }
 ```
 
-Errors raised by the application always have this full body, including the `errors` per field, whatever the `Accept` header says. The content type is normally `application/problem+json`, with two exceptions:
+Errors raised by the application use ProblemDetails, whatever the `Accept` header says. Per-field `errors` are included only in validation error responses (`400`). Other ProblemDetails responses, such as a duplicate-registration `409`, do not necessarily include an `errors` member. The content type is normally `application/problem+json`, with two exceptions:
 
 - Requests rejected before they reach the application code - malformed JSON, a parameter of the wrong type (`?page=abc`) or an unsupported request media type (`415`) - return the same body labelled `application/json`.
 - Requests that match no API endpoint, such as an unknown route, return a short plain-text message without a `traceId` if the `Accept` header allows neither JSON type (e.g. `Accept: text/html`).
@@ -63,7 +63,7 @@ Request: `{ "name": "Jane", "email": "jane@example.com", "password": "Str0ng!Pas
 
 `201` -> `{ "id": "...", "name": "Jane", "email": "jane@example.com", "role": "User" }`. Errors: `400`, `409`, `429`.
 
-Each client IP address gets `RegisterRateLimit:PermitLimit` attempts (default 10, failed ones included) per `RegisterRateLimit:WindowSeconds` (default 600). This limit is separate from the login limit.
+Each client IP address gets `RegisterRateLimit:PermitLimit` attempts (default 10, failed ones included) per `RegisterRateLimit:WindowSeconds` (default 600). IPv6 addresses within the same `/64` share one allowance, so exhausting it can cause other addresses in that network to receive `429`. This limit is separate from the login limit.
 
 The `409` reveals that an email is registered. This is an accepted risk, see ADR-004 in [decisions.md](decisions.md).
 
@@ -73,7 +73,7 @@ Request: `{ "email": "jane@example.com", "password": "Str0ng!Pass" }`.
 
 `200` -> `{ "accessToken": "...", "tokenType": "Bearer", "expiresAtUtc": "..." }`. Errors: `400`, `401`, `429`.
 
-Each client IP address gets `LoginRateLimit:PermitLimit` attempts (default 10, successful ones included) per `LoginRateLimit:WindowSeconds` (default 60).
+Each client IP address gets `LoginRateLimit:PermitLimit` attempts (default 10, successful ones included) per `LoginRateLimit:WindowSeconds` (default 60). IPv6 addresses within the same `/64` share one allowance, so exhausting it can cause other addresses in that network to receive `429`.
 
 ### GET /api/users/me
 
