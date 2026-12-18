@@ -32,3 +32,31 @@
 **Decision**: Pin `typescript` to `5.9.3` (latest stable 5.x) in `frontend/package.json` instead of the scaffolded 7.x.
 
 **Reasons**: `typescript-eslint@8.73.0` (the latest available) declares a peer dependency of `typescript >=4.8.4 <6.1.0` - it does not yet support the TypeScript 7 line. 5.9.3 is the latest version that satisfies that range and is fully supported by the rest of the approved frontend tooling (ESLint, Vitest, Testing Library). Revisit this pin once `typescript-eslint` adds TypeScript 7 support.
+
+## ADR-004: Authentication with ASP.NET Core Identity and JWT
+
+**Status**: Accepted
+
+**Decision**:
+- `ApplicationUser : IdentityUser<Guid>` lives in **Infrastructure**, not Domain. Application talks to it only through `IIdentityService`, so Domain/Application stay free of Identity/EF types.
+- Identity is registered with `AddIdentityCore` (not `AddIdentity`) so no cookie scheme is added - unauthenticated API calls get `401` instead of a login redirect.
+- Stateless JWT bearer access tokens (HS256, default 60 minutes), no refresh tokens. The signing key comes from user-secrets; startup fails if it is missing or shorter than 32 characters.
+- A fallback authorization policy requires an authenticated user everywhere; only register, login, `/health` and the Development-only OpenAPI document are `[AllowAnonymous]`. Admin endpoints use the `AdminOnly` policy.
+- Public registration always assigns the `User` role; `RegisterRequest` has no role field. The Admin account is seeded from user-secrets using create-only behavior: an existing account is never overwritten or auto-promoted, and changing `AdminSeed:Password` does not reset an existing Admin account.
+- Login is rate limited per client IP address with ASP.NET Core's built-in limiter (default 10 attempts per 60 seconds, configurable under `LoginRateLimit`); excess attempts get `429`. IPv6 addresses within the same /64 share one allowance, so exhausting it can cause other addresses in that network to receive `429`.
+- Registration has its own, separate limit per client IP address (default 10 attempts per 10 minutes, configurable under `RegisterRateLimit`). IPv6 addresses within the same /64 share one allowance, so exhausting it can cause other addresses in that network to receive `429`.
+- Account lockout is intentionally not enabled: it would let anyone lock the Admin out by sending wrong passwords. The trade-off is that guesses spread over many IP addresses are not stopped.
+- A login with an unknown email verifies the password against a dummy hash, so the response time does not reveal whether the email is registered.
+- The limiter uses the connection's address and ignores `X-Forwarded-For`, which clients can forge. Behind a reverse proxy all clients would share one limit, so such a deployment must configure forwarded headers with the proxy as the only trusted source. Counters are kept in memory, per instance.
+- Email addresses are not verified in this phase, so an account does not prove that its owner controls the address, and whoever registers an address first keeps it.
+- **Accepted risk**: registration answers `409` for an email that is already registered, so it can be used to find out who has an account. The registration limit slows this down but does not prevent it. Giving the same answer in both cases only works if ownership is proven by email, and email verification is outside the scope of this phase.
+
+**Reasons**: Identity provides a vetted password hasher (PBKDF2) and user store; JWT keeps the API stateless for the React client; the fallback policy makes "authenticated by default" the safe default so a new endpoint can't be left public by accident.
+
+## ADR-005: .NET 10.0.16 servicing update and Serilog.AspNetCore 10.0.0
+
+**Status**: Accepted
+
+**Context**: NuGet audit reported DoS advisories (GHSA-47j5-f64q-w7xc, GHSA-fq9x-gv3c-8fxr, GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89) in the 10.0.15 Microsoft packages, the transitive `Microsoft.Bcl.Cryptography` 10.0.2, and `System.Text.Json` 11.0.0 pulled in by `Serilog.AspNetCore` 11.0.0. With `TreatWarningsAsErrors` these break restore.
+
+**Decision**: Move all Microsoft packages to 10.0.16, pin `Microsoft.Bcl.Cryptography` 10.0.16 in Infrastructure, and use `Serilog.AspNetCore` 10.0.0 (matches net10, avoids the 11.x `Microsoft.Extensions` packages).

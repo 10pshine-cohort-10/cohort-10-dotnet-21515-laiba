@@ -1,39 +1,67 @@
 using Serilog;
+using TaskManagement.Api.Constants;
+using TaskManagement.Api.Extensions;
+using TaskManagement.Api.OpenApi;
+using TaskManagement.Application;
+using TaskManagement.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
-Log.Logger = new LoggerConfiguration()
-    .ReadFrom.Configuration(builder.Configuration)
-    .CreateLogger();
+// Logger is created per host from configuration and kept out of the static Log.Logger, so each (test) host
+// owns its instance and disposing one host never closes the logger of another.
+builder.Services.AddSerilog((services, configuration) => configuration
+    .ReadFrom.Configuration(services.GetRequiredService<IConfiguration>())
+    .ReadFrom.Services(services), preserveStaticLogger: true);
 
-builder.Host.UseSerilog();
-
-// Add services to the container.
 builder.Services.AddControllers();
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+builder.Services.AddErrorHandling();
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer<BearerSecuritySchemeTransformer>();
+    options.AddOperationTransformer<BearerSecurityRequirementTransformer>();
+});
 
-var app = builder.Build();
+builder.Services.AddApplication();
+builder.Services.AddInfrastructure();
+builder.Services.AddAdminSeedOptions();
+builder.Services.AddJwtAuthentication();
+builder.Services.AddAuthorizationPolicies();
+builder.Services.AddAuthRateLimiting();
 
-// Configure the HTTP request pipeline.
+// Disposed on every exit path, including failed seeding, so the asynchronous log sinks are flushed.
+await using var app = builder.Build();
+
+// Request logging goes first so it records the final status code written by the exception handler.
+app.UseSerilogRequestLogging();
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
 }
 
 app.UseHttpsRedirection();
 
+app.UseRateLimiter();
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
 
-app.MapGet("/health", () => Results.Ok(new { status = "Healthy" }));
+app.MapGet(ApiRoutes.Health, () => Results.Ok(new { status = "Healthy" }))
+    .AllowAnonymous();
 
 try
 {
-    app.Run();
+    await app.SeedIdentityAsync();
+
+    // Not RunAsync: it disposes the app, and with it the loggers, before the catch block can log a failure.
+    await app.StartAsync();
+    await app.WaitForShutdownAsync();
 }
-finally
+catch (Exception ex) when (ex is not HostAbortedException)
 {
-    Log.CloseAndFlush();
+    app.Logger.LogCritical(ex, "Application terminated unexpectedly");
+    throw;
 }

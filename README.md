@@ -3,7 +3,7 @@ Cohort 10 — .NET Fullstack (.NET+ReactJS) assignment for Laiba kanwal
 
 ## Overview
 
-A web-based task management tool: register/login with roles (Admin, User), create/assign tasks with priority/category/due dates, and track progress on a dashboard. This repo is currently at **Phase 0 (scaffolding)** - structure and tooling only, no business logic yet. See [docs/decisions.md](docs/decisions.md) for why this stack was chosen.
+A web-based task management tool: register/login with roles (Admin, User), create/assign tasks with priority/category/due dates, and track progress on a dashboard. The backend currently implements **authentication, authorization and error handling** (register/login with JWT, Admin/User roles, ProblemDetails errors); task management follows in the next phase. See [docs/decisions.md](docs/decisions.md) for why this stack was chosen.
 
 ## Tech Stack
 
@@ -31,21 +31,48 @@ See [docs/architecture.md](docs/architecture.md) for the layering details.
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download)
 - [Node.js](https://nodejs.org/) 20+ and npm
-- [Docker](https://www.docker.com/) (for the local SQL Server container)
+- SQL Server: a local instance such as SQL Server Express (recommended), **or** [Docker](https://www.docker.com/) for the optional SQL Server container
+- [`dotnet-ef`](https://learn.microsoft.com/ef/core/cli/dotnet) global tool, to apply database migrations
 
 ## Getting Started
 
 The steps below describe each part once its PR has landed (see [Roadmap](#roadmap)); they don't all apply at once on a fresh partial checkout.
 
-### Backend _(planned - follow-up PR)_
+**Every command block in this README starts at the repository root**, so return there before running the next one.
 
-```bash
-cd backend
-dotnet restore TaskManagement.sln
-dotnet run --project src/TaskManagement.Api
-```
+### Backend
 
-The API starts with a `/health` endpoint and OpenAPI document at `/openapi/v1.json`.
+Secrets are never committed. `appsettings.json` only holds non-secret settings and a placeholder connection string; real values go in [.NET user-secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) for the `TaskManagement.Api` project.
+
+1. **Configure the database connection** - pick one option under [Database](#database) below.
+   Keep the **single quotes** around every secret below: Bash and PowerShell then pass characters such as `$` and `!` unchanged. If the value itself contains a single quote, write it as `'\''` in Bash and as `''` in PowerShell. Avoid `"` (Windows PowerShell drops it) and a leading `/` (Git Bash turns it into a file path).
+2. **Set the JWT signing key** (random, at least 32 characters):
+
+   ```bash
+   dotnet user-secrets set 'Jwt:SigningKey' '<a long random value, at least 32 characters>' --project backend/src/TaskManagement.Api
+   ```
+
+   The app refuses to start without it. Issuer, audience and the token lifetime (`Jwt:AccessTokenLifetimeMinutes`, default 60) are in `appsettings.json`.
+3. **Set the Admin account credentials** (optional, but needed to use Admin-only endpoints):
+
+   ```bash
+   dotnet user-secrets set 'AdminSeed:Email' 'admin@example.com' --project backend/src/TaskManagement.Api
+   dotnet user-secrets set 'AdminSeed:Password' '<a password that meets the policy below>' --project backend/src/TaskManagement.Api
+   dotnet user-secrets set 'AdminSeed:Name' 'Administrator' --project backend/src/TaskManagement.Api   # optional
+   ```
+
+   On startup the app creates the `Admin` and `User` roles and, if both `AdminSeed:Email` and `AdminSeed:Password` are set, an Admin account. **If either secret is missing, no Admin account is seeded** - the app still starts and logs a warning, and any Admin already in the database keeps working. Seeding is create-only: it never overwrites an existing account or promotes an existing non-admin account that happens to use the configured email. If an Admin is created before a later startup failure, it remains in the database; changing `AdminSeed:Password` will not reset its password. For local development when the original password is unavailable, back up any needed data, recreate the local development database, apply migrations with the command below, and restart the API with the intended Admin credentials. This removes all data in that local database; do not use this recovery procedure for production data.
+4. **Apply migrations and run**:
+
+   ```bash
+   dotnet ef database update --project backend/src/TaskManagement.Infrastructure --startup-project backend/src/TaskManagement.Api
+   dotnet dev-certs https --trust   # once per machine, so clients trust the local certificate
+   dotnet run --project backend/src/TaskManagement.Api --launch-profile https
+   ```
+
+Password policy: 8 to 128 characters with an uppercase letter, a lowercase letter, a digit and a symbol.
+
+The API listens on `https://localhost:7132`. Send credentials and tokens only over HTTPS. The HTTP endpoint (`http://localhost:5063`) is loopback-only for local development and does not encrypt traffic. Update any existing frontend `.env` that uses this HTTP URL so `VITE_API_BASE_URL` is `https://localhost:7132`. `/health` is public; the OpenAPI document at `/openapi/v1.json` is served in Development only. See [docs/api.md](docs/api.md) for the endpoints.
 
 ### Frontend _(planned - follow-up PR)_
 
@@ -56,12 +83,31 @@ cp .env.example .env   # adjust VITE_API_BASE_URL if needed
 npm run dev
 ```
 
-### Database (Docker)
+### Database
+
+#### Option A: local SQL Server Express with Windows Authentication (recommended)
+
+No password is involved - SQL Server trusts your Windows login.
 
 ```bash
-cp .env.example .env   # adjust SQL Server credentials if needed
-docker compose up -d
+dotnet user-secrets set 'ConnectionStrings:DefaultConnection' 'Server=localhost\SQLEXPRESS;Database=TaskManagementDb;Trusted_Connection=True;TrustServerCertificate=True' --project backend/src/TaskManagement.Api
 ```
+
+`TrustServerCertificate=True` is for local development only (Express uses a self-signed certificate). The `MSSQL$SQLEXPRESS` service must be running and your Windows account needs permission to create databases.
+
+#### Option B: SQL Server in Docker (optional)
+
+For contributors with Docker installed. The container uses a SQL login whose password comes from `.env` (never committed):
+
+```bash
+cp .env.example .env   # then set a strong MSSQL_SA_PASSWORD
+docker compose up -d
+dotnet user-secrets set 'ConnectionStrings:DefaultConnection' 'Server=localhost,<your MSSQL_PORT>;Database=TaskManagementDb;User Id=sa;Password=<your MSSQL_SA_PASSWORD>;TrustServerCertificate=True' --project backend/src/TaskManagement.Api
+```
+
+Replace both placeholders with the values from your `.env`. `MSSQL_PORT` is the port Docker publishes on your machine; it is `1433` unless you changed it. If the password contains `$`, put it in single quotes in `.env` as well (`MSSQL_SA_PASSWORD='...'`), otherwise Docker Compose treats `$` as the start of a variable. Avoid `;` in this password, because it separates the parts of a connection string.
+
+Either way, apply migrations with the `dotnet ef database update` command above.
 
 ## Running Tests
 
