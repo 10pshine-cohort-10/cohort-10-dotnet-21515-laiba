@@ -24,6 +24,8 @@ public sealed class TasksController : ControllerBase
     /// </summary>
     public TasksController(ITaskService taskService)
     {
+        ArgumentNullException.ThrowIfNull(taskService);
+
         _taskService = taskService;
     }
 
@@ -38,6 +40,8 @@ public sealed class TasksController : ControllerBase
         [FromQuery] TaskQuery query,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(query);
+
         var tasks = await _taskService.GetTasksAsync(query, User.ToRequestingUser(), cancellationToken);
         return Ok(tasks);
     }
@@ -66,6 +70,8 @@ public sealed class TasksController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<TaskDto>> CreateTask(SaveTaskRequest request, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
         var task = await _taskService.CreateAsync(request, User.ToRequestingUser(), cancellationToken);
         return CreatedAtAction(nameof(GetTask), new { id = task.Id }, task);
     }
@@ -85,6 +91,8 @@ public sealed class TasksController : ControllerBase
         SaveTaskRequest request,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
         var task = await _taskService.UpdateAsync(id, request, User.ToRequestingUser(), cancellationToken);
         return Ok(task);
     }
@@ -102,6 +110,8 @@ public sealed class TasksController : ControllerBase
         UpdateTaskStatusRequest request,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
         var task = await _taskService.UpdateStatusAsync(id, request, User.ToRequestingUser(), cancellationToken);
         return Ok(task);
     }

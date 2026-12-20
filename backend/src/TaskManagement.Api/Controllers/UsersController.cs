@@ -43,7 +43,7 @@ public sealed class UsersController : ControllerBase
     }
 
     /// <summary>
-    /// Gets a page of users (id, name and email only). Admin only.
+    /// Gets a page of users (id, name, email and role only), optionally only those with one role. Admin only.
     /// </summary>
     [HttpGet]
     [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
@@ -52,7 +52,7 @@ public sealed class UsersController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<PagedResult<UserSummaryDto>>> GetUsers(
-        [FromQuery] PaginationQuery query,
+        [FromQuery] UserQuery query,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);

@@ -9,6 +9,7 @@ using TaskManagement.Application.Constants;
 using TaskManagement.Application.DTOs.Categories;
 using TaskManagement.Application.DTOs.Common;
 using TaskManagement.Application.DTOs.Tasks;
+using TaskManagement.Domain.Constants;
 using TaskManagement.Domain.Entities;
 using TaskManagement.Domain.Enums;
 using TaskManagement.Infrastructure.Persistence;
@@ -32,6 +33,8 @@ public class TasksEndpointsTests : IClassFixture<ApiFactory>
 
     public TasksEndpointsTests(ApiFactory factory)
     {
+        ArgumentNullException.ThrowIfNull(factory);
+
         _factory = factory;
     }
 
@@ -50,6 +53,9 @@ public class TasksEndpointsTests : IClassFixture<ApiFactory>
     [MemberData(nameof(ProtectedEndpoints))]
     public async Task Endpoint_NoToken_Returns401(string method, string url)
     {
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(url);
+
         var request = new HttpRequestMessage(new HttpMethod(method), url)
         {
             Content = new StringContent("{}", Encoding.UTF8, "application/json"),
@@ -207,6 +213,55 @@ public class TasksEndpointsTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task GetTasks_UserSearch_ReturnsOnlyOwnTasksWithMatchingTitle()
+    {
+        var marker = UniqueMarker();
+        var (owner, ownerClient) = await CreateUserClientAsync("search-owner@example.com");
+        var other = await _factory.CreateUserAsync("search-other@example.com");
+        var match = await CreateTaskAsync(Request(assignee: owner) with { Title = $"Budget {marker}" });
+        await CreateTaskAsync(Request(assignee: owner) with { Title = $"Lunch {marker}" });
+        await CreateTaskAsync(Request(assignee: other.Id) with { Title = $"Budget {marker}" });
+
+        var page = await ownerClient.GetFromJsonAsync<PagedResult<TaskDto>>(
+            $"{TasksUrl}?search={Uri.EscapeDataString($"BUDGET {marker}")}",
+            Json);
+
+        page!.Items.Should().ContainSingle().Which.Id.Should().Be(match.Id);
+        page.TotalCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task GetTasks_AdminSearchWithPriorityFilterAndPaging_PagesOnlyMatchingTasks()
+    {
+        var marker = UniqueMarker();
+        var admin = await AdminClientAsync();
+        for (var i = 1; i <= 3; i++)
+        {
+            await CreateTaskAsync(Request() with { Title = $"Audit {marker} {i}", Priority = TaskPriority.High });
+        }
+
+        await CreateTaskAsync(Request() with { Title = $"Audit {marker} low", Priority = TaskPriority.Low });
+
+        var page = await admin.GetFromJsonAsync<PagedResult<TaskDto>>(
+            $"{TasksUrl}?search={marker}&priority=High&page=2&pageSize=2",
+            Json);
+
+        page!.TotalCount.Should().Be(3);
+        page.TotalPages.Should().Be(2);
+        page.Items.Should().ContainSingle().Which.Priority.Should().Be(TaskPriority.High);
+    }
+
+    [Fact]
+    public async Task GetTasks_SearchLongerThanTitleMaximum_Returns400()
+    {
+        var admin = await AdminClientAsync();
+
+        var response = await admin.GetAsync($"{TasksUrl}?search={new string('a', TaskConstraints.TitleMaxLength + 1)}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task GetTask_AssignedUser_Returns200()
     {
         var (owner, ownerClient) = await CreateUserClientAsync("detail-owner@example.com");
@@ -347,6 +402,36 @@ public class TasksEndpointsTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task UpdateStatus_AdminOnUnassignedTask_Returns200()
+    {
+        var admin = await AdminClientAsync();
+        var task = await CreateTaskAsync(Request());
+
+        var response = await admin.PatchAsJsonAsync(
+            $"{TasksUrl}/{task.Id}/status",
+            new UpdateTaskStatusRequest(TaskItemStatus.InProgress),
+            Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<TaskDto>(Json))!.Status.Should().Be(TaskItemStatus.InProgress);
+    }
+
+    [Fact]
+    public async Task UpdateStatus_UserOnUnassignedTask_Returns404AndStatusUnchanged()
+    {
+        var (_, user) = await CreateUserClientAsync("status-unassigned@example.com");
+        var task = await CreateTaskAsync(Request());
+
+        var response = await user.PatchAsJsonAsync(
+            $"{TasksUrl}/{task.Id}/status",
+            new UpdateTaskStatusRequest(TaskItemStatus.Completed),
+            Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await GetAsAdminAsync(task.Id)).Status.Should().Be(TaskItemStatus.Pending);
+    }
+
+    [Fact]
     public async Task UpdateStatus_UnknownStatusName_Returns400()
     {
         var (owner, ownerClient) = await CreateUserClientAsync("status-invalid@example.com");
@@ -384,6 +469,16 @@ public class TasksEndpointsTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task DeleteTask_UnknownTask_Returns404()
+    {
+        var admin = await AdminClientAsync();
+
+        var response = await admin.DeleteAsync($"{TasksUrl}/{Guid.NewGuid()}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task GetCategories_User_ReturnsSeededCategories()
     {
         var (_, user) = await CreateUserClientAsync("categories@example.com");
@@ -392,6 +487,9 @@ public class TasksEndpointsTests : IClassFixture<ApiFactory>
 
         categories!.Select(c => c.Name).Should().Equal("Other", "Personal", "Study", "Work");
     }
+
+    // The test class shares one database, so search tests use a marker no other test's titles contain.
+    private static string UniqueMarker() => Guid.NewGuid().ToString("N")[..12];
 
     private static SaveTaskRequest Request(Guid? assignee = null, DateOnly? dueDate = null) =>
         new("Integration task", "Details", TaskPriority.High, dueDate, Work, assignee);

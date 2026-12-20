@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using TaskManagement.Application.DTOs.Tasks;
 using TaskManagement.Application.Interfaces;
 using TaskManagement.Domain.Constants;
@@ -163,6 +164,63 @@ public class TaskRepositoryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetPagedAsync_Search_MatchesPartOfTitleIgnoringCaseAndSurroundingSpaces()
+    {
+        await AddTasksAsync(
+            NewTask("Quarterly REPORT", null),
+            NewTask("Report review", null),
+            NewTask("Team lunch", null));
+
+        var result = await _sut.GetPagedAsync(new TaskQuery { Search = "  report " }, null, CancellationToken.None);
+
+        result.Items.Select(t => t.Title).Should().BeEquivalentTo("Quarterly REPORT", "Report review");
+        result.TotalCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_BlankSearch_DoesNotFilter()
+    {
+        await AddTasksAsync(NewTask("Alpha", null), NewTask("Beta", null));
+
+        var result = await _sut.GetPagedAsync(new TaskQuery { Search = "   " }, null, CancellationToken.None);
+
+        result.TotalCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_SearchWithStatusFilterAndPaging_PagesOnlyTasksMatchingBoth()
+    {
+        var tasks = Enumerable.Range(1, 3)
+            .Select(i => NewTask($"Report {i}", null, dueDate: new DateOnly(2026, 7, i)))
+            .Append(NewTask("Report pending", null, dueDate: new DateOnly(2026, 7, 4)))
+            .Append(NewTask("Lunch", null, dueDate: new DateOnly(2026, 7, 5)))
+            .ToArray();
+        foreach (var task in tasks.Where(t => t.Title != "Report pending"))
+        {
+            task.ChangeStatus(TaskItemStatus.InProgress, BaseTime);
+        }
+
+        await AddTasksAsync(tasks);
+
+        var query = new TaskQuery { Search = "report", Status = TaskItemStatus.InProgress, Page = 2, PageSize = 2 };
+        var result = await _sut.GetPagedAsync(query, null, CancellationToken.None);
+
+        result.TotalCount.Should().Be(3);
+        result.TotalPages.Should().Be(2);
+        result.Items.Should().ContainSingle().Which.Title.Should().Be("Report 3");
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_SearchWithUserScope_ReturnsOnlyOwnMatchingTasks()
+    {
+        await AddTasksAsync(NewTask("Alice report", _aliceId), NewTask("Bob report", _bobId));
+
+        var result = await _sut.GetPagedAsync(new TaskQuery { Search = "report" }, _aliceId, CancellationToken.None);
+
+        result.Items.Should().ContainSingle().Which.Title.Should().Be("Alice report");
+    }
+
+    [Fact]
     public async Task Remove_ExistingTask_DeletesIt()
     {
         var task = NewTask("Delete me", null);
@@ -172,6 +230,30 @@ public class TaskRepositoryTests : IAsyncLifetime
         await _sut.SaveChangesAsync(CancellationToken.None);
 
         (await _sut.GetByIdAsync(task.Id, null, CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_DeleteCategoryReferencedByTask_ThrowsDbUpdateException()
+    {
+        await AddTasksAsync(NewTask("Work task", null, category: Work));
+        var context = _host.Get<AppDbContext>();
+        context.Categories.Remove(await context.Categories.SingleAsync(c => c.Id == Work));
+
+        var act = () => context.SaveChangesAsync();
+
+        await act.Should().ThrowAsync<DbUpdateException>();
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_DeleteUserAssignedToTask_ThrowsDbUpdateException()
+    {
+        await AddTasksAsync(NewTask("Alice 1", _aliceId));
+        var context = _host.Get<AppDbContext>();
+        context.Users.Remove(await context.Users.SingleAsync(u => u.Id == _aliceId));
+
+        var act = () => context.SaveChangesAsync();
+
+        await act.Should().ThrowAsync<DbUpdateException>();
     }
 
     private TaskItem NewTask(

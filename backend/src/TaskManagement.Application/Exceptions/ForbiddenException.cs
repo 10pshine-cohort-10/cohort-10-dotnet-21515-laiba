@@ -8,5 +8,6 @@ public sealed class ForbiddenException : Exception
     public ForbiddenException(string message)
         : base(message)
     {
+        ArgumentNullException.ThrowIfNull(message);
     }
 }

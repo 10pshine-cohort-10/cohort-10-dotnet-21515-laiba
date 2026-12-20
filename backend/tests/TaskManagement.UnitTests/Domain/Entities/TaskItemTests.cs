@@ -31,6 +31,8 @@ public class TaskItemTests
     [InlineData("   ")]
     public void Constructor_BlankTitle_Throws(string title)
     {
+        ArgumentNullException.ThrowIfNull(title);
+
         var act = () => new TaskItem(title, null, TaskPriority.Low, null, CategoryId, null, CreatorId, CreatedAt);
 
         act.Should().Throw<ArgumentException>();

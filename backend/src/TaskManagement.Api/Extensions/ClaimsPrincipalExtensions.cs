@@ -27,6 +27,10 @@ public static class ClaimsPrincipalExtensions
     /// <summary>
     /// Describes the caller (id and whether they are an Admin) for the Application layer.
     /// </summary>
-    public static RequestingUser ToRequestingUser(this ClaimsPrincipal principal) =>
-        new(principal.GetUserId(), principal.IsInRole(Roles.Admin));
+    public static RequestingUser ToRequestingUser(this ClaimsPrincipal principal)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+
+        return new RequestingUser(principal.GetUserId(), principal.IsInRole(Roles.Admin));
+    }
 }

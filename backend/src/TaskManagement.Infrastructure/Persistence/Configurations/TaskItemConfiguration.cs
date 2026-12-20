@@ -10,6 +10,8 @@ public sealed class TaskItemConfiguration : IEntityTypeConfiguration<TaskItem>
 {
     public void Configure(EntityTypeBuilder<TaskItem> builder)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         builder.ToTable("Tasks");
 
         builder.HasKey(t => t.Id);

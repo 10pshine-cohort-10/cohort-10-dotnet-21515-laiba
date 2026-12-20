@@ -24,8 +24,8 @@ public class TaskServiceTests
     private readonly Mock<ITaskRepository> _taskRepository = new();
     private readonly Mock<ICategoryRepository> _categoryRepository = new();
     private readonly Mock<IIdentityService> _identityService = new();
-    private readonly RequestingUser _admin = new(Guid.NewGuid(), IsAdmin: true);
-    private readonly RequestingUser _user = new(Guid.NewGuid(), IsAdmin: false);
+    private readonly RequestingUser _admin = new(Guid.NewGuid(), isAdmin: true);
+    private readonly RequestingUser _user = new(Guid.NewGuid(), isAdmin: false);
     private readonly TaskService _sut;
 
     public TaskServiceTests()
@@ -304,6 +304,29 @@ public class TaskServiceTests
         await _sut.GetTasksAsync(new TaskQuery(), _admin, CancellationToken.None);
 
         _taskRepository.Verify(r => r.GetPagedAsync(It.IsAny<TaskQuery>(), null, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetTasksAsync_UserWithSearchAndFilter_PassesThemToRepositoryWithinOwnScope()
+    {
+        var query = new TaskQuery { Search = "report", Status = TaskItemStatus.InProgress };
+
+        await _sut.GetTasksAsync(query, _user, CancellationToken.None);
+
+        _taskRepository.Verify(r => r.GetPagedAsync(query, _user.UserId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetTasksAsync_SearchTooLong_ThrowsValidationExceptionWithoutQuerying()
+    {
+        var query = new TaskQuery { Search = new string('a', TaskConstraints.TitleMaxLength + 1) };
+
+        var act = () => _sut.GetTasksAsync(query, _admin, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ValidationException>();
+        _taskRepository.Verify(
+            r => r.GetPagedAsync(It.IsAny<TaskQuery>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]

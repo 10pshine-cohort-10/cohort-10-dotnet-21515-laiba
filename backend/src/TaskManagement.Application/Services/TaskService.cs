@@ -33,6 +33,15 @@ public sealed class TaskService : ITaskService
         TimeProvider timeProvider,
         ILogger<TaskService> logger)
     {
+        ArgumentNullException.ThrowIfNull(taskRepository);
+        ArgumentNullException.ThrowIfNull(categoryRepository);
+        ArgumentNullException.ThrowIfNull(identityService);
+        ArgumentNullException.ThrowIfNull(saveValidator);
+        ArgumentNullException.ThrowIfNull(statusValidator);
+        ArgumentNullException.ThrowIfNull(queryValidator);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(logger);
+
         _taskRepository = taskRepository;
         _categoryRepository = categoryRepository;
         _identityService = identityService;
@@ -48,6 +57,9 @@ public sealed class TaskService : ITaskService
         RequestingUser requester,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(requester);
+
         EnsureAdmin(requester);
         await _saveValidator.ValidateAndThrowAsync(request, cancellationToken);
         EnsureDueDateNotInPast(request.DueDate);
@@ -82,6 +94,9 @@ public sealed class TaskService : ITaskService
         RequestingUser requester,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(requester);
+
         EnsureAdmin(requester);
         await _saveValidator.ValidateAndThrowAsync(request, cancellationToken);
 
@@ -137,6 +152,9 @@ public sealed class TaskService : ITaskService
         RequestingUser requester,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(requester);
+
         await _statusValidator.ValidateAndThrowAsync(request, cancellationToken);
 
         // A User can only load tasks assigned to them; anything else is reported as not found.
@@ -159,6 +177,8 @@ public sealed class TaskService : ITaskService
 
     public async Task DeleteAsync(Guid taskId, RequestingUser requester, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(requester);
+
         EnsureAdmin(requester);
 
         var task = await _taskRepository.GetForUpdateAsync(taskId, requester.TaskScope, cancellationToken)
@@ -175,6 +195,8 @@ public sealed class TaskService : ITaskService
         RequestingUser requester,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(requester);
+
         return await _taskRepository.GetByIdAsync(taskId, requester.TaskScope, cancellationToken)
             ?? throw NotFoundFor(taskId, requester);
     }
@@ -184,6 +206,9 @@ public sealed class TaskService : ITaskService
         RequestingUser requester,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(requester);
+
         await _queryValidator.ValidateAndThrowAsync(query, cancellationToken);
 
         return await _taskRepository.GetPagedAsync(query, requester.TaskScope, cancellationToken);

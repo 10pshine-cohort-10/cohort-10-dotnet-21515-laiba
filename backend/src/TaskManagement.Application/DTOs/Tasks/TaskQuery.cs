@@ -13,4 +13,9 @@ public sealed record TaskQuery : PaginationQuery
     public TaskPriority? Priority { get; init; }
 
     public Guid? CategoryId { get; init; }
+
+    /// <summary>
+    /// Text the task title must contain, ignoring case. Blank means no title filter.
+    /// </summary>
+    public string? Search { get; init; }
 }

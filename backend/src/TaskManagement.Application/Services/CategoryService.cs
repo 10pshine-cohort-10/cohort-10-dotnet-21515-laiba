@@ -9,6 +9,8 @@ public sealed class CategoryService : ICategoryService
 
     public CategoryService(ICategoryRepository categoryRepository)
     {
+        ArgumentNullException.ThrowIfNull(categoryRepository);
+
         _categoryRepository = categoryRepository;
     }
 

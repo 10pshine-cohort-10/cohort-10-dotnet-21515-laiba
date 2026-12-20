@@ -7,6 +7,7 @@ public static class ErrorMessages
 {
     public const string InvalidCredentials = "Invalid email or password.";
     public const string DuplicateEmail = "An account with this email already exists.";
+    public const string InvalidRole = "Role must be Admin or User.";
 
     public const string AdminOnly = "Only an Admin can perform this action.";
     public const string CategoryNotFound = "The selected category does not exist.";

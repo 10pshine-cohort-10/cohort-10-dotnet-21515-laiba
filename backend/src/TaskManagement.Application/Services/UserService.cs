@@ -9,15 +9,15 @@ namespace TaskManagement.Application.Services;
 public sealed class UserService : IUserService
 {
     private readonly IIdentityService _identityService;
-    private readonly IValidator<PaginationQuery> _paginationValidator;
+    private readonly IValidator<UserQuery> _queryValidator;
 
-    public UserService(IIdentityService identityService, IValidator<PaginationQuery> paginationValidator)
+    public UserService(IIdentityService identityService, IValidator<UserQuery> queryValidator)
     {
         ArgumentNullException.ThrowIfNull(identityService);
-        ArgumentNullException.ThrowIfNull(paginationValidator);
+        ArgumentNullException.ThrowIfNull(queryValidator);
 
         _identityService = identityService;
-        _paginationValidator = paginationValidator;
+        _queryValidator = queryValidator;
     }
 
     public async Task<UserDto> GetCurrentUserAsync(Guid userId, CancellationToken cancellationToken)
@@ -27,13 +27,13 @@ public sealed class UserService : IUserService
     }
 
     public async Task<PagedResult<UserSummaryDto>> GetUsersAsync(
-        PaginationQuery query,
+        UserQuery query,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        await _paginationValidator.ValidateAndThrowAsync(query, cancellationToken);
+        await _queryValidator.ValidateAndThrowAsync(query, cancellationToken);
 
-        return await _identityService.GetUsersAsync(query.Page, query.PageSize, cancellationToken);
+        return await _identityService.GetUsersAsync(query.Page, query.PageSize, query.Role, cancellationToken);
     }
 }

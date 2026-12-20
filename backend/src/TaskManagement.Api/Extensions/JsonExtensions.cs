@@ -14,6 +14,8 @@ public static class JsonExtensions
     /// </summary>
     public static IMvcBuilder AddEnumsAsStrings(this IMvcBuilder builder)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         builder.Services.ConfigureHttpJsonOptions(options =>
             options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 

@@ -22,6 +22,8 @@ public sealed class CategoriesController : ControllerBase
     /// </summary>
     public CategoriesController(ICategoryService categoryService)
     {
+        ArgumentNullException.ThrowIfNull(categoryService);
+
         _categoryService = categoryService;
     }
 

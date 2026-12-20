@@ -12,12 +12,24 @@ public sealed class TaskRepository : ITaskRepository
 
     public TaskRepository(AppDbContext context)
     {
+        ArgumentNullException.ThrowIfNull(context);
+
         _context = context;
     }
 
-    public void Add(TaskItem task) => _context.Tasks.Add(task);
+    public void Add(TaskItem task)
+    {
+        ArgumentNullException.ThrowIfNull(task);
 
-    public void Remove(TaskItem task) => _context.Tasks.Remove(task);
+        _context.Tasks.Add(task);
+    }
+
+    public void Remove(TaskItem task)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+
+        _context.Tasks.Remove(task);
+    }
 
     public Task<TaskItem?> GetForUpdateAsync(
         Guid taskId,
@@ -35,6 +47,8 @@ public sealed class TaskRepository : ITaskRepository
         Guid? assignedToUserId,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(query);
+
         var tasks = Scoped(_context.Tasks.AsNoTracking(), assignedToUserId);
 
         if (query.Status.HasValue)
@@ -50,6 +64,13 @@ public sealed class TaskRepository : ITaskRepository
         if (query.CategoryId.HasValue)
         {
             tasks = tasks.Where(t => t.CategoryId == query.CategoryId.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            // Lower-cased on both sides so the match ignores case on every provider, whatever the column collation.
+            var search = query.Search.Trim().ToLowerInvariant();
+            tasks = tasks.Where(t => t.Title.ToLower().Contains(search));
         }
 
         var totalCount = await tasks.CountAsync(cancellationToken);

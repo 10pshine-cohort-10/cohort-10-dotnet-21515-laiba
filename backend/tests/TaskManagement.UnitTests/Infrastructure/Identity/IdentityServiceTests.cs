@@ -152,10 +152,47 @@ public class IdentityServiceTests : IAsyncLifetime
             await _sut.CreateUserAsync(name, $"{name.ToLowerInvariant()}@example.com", Password, Roles.User, CancellationToken.None);
         }
 
-        var result = await _sut.GetUsersAsync(page: 2, pageSize: 2, CancellationToken.None);
+        var result = await _sut.GetUsersAsync(page: 2, pageSize: 2, role: null, CancellationToken.None);
 
         result.TotalCount.Should().Be(3);
         result.TotalPages.Should().Be(2);
         result.Items.Should().ContainSingle().Which.Name.Should().Be("Carol");
+    }
+
+    [Fact]
+    public async Task GetUsersAsync_NoRoleFilter_ReturnsEveryUserWithTheirRole()
+    {
+        await _sut.CreateUserAsync("Admin", "admin@example.com", Password, Roles.Admin, CancellationToken.None);
+        await _sut.CreateUserAsync("Bob", "bob@example.com", Password, Roles.User, CancellationToken.None);
+
+        var result = await _sut.GetUsersAsync(page: 1, pageSize: 10, role: null, CancellationToken.None);
+
+        result.Items.Select(u => (u.Name, u.Role)).Should().Equal(("Admin", Roles.Admin), ("Bob", Roles.User));
+    }
+
+    [Fact]
+    public async Task GetUsersAsync_UserRoleFilter_ExcludesAdminsFromItemsAndTotal()
+    {
+        await _sut.CreateUserAsync("Admin", "admin@example.com", Password, Roles.Admin, CancellationToken.None);
+        await _sut.CreateUserAsync("Bob", "bob@example.com", Password, Roles.User, CancellationToken.None);
+        await _sut.CreateUserAsync("Carol", "carol@example.com", Password, Roles.User, CancellationToken.None);
+
+        var result = await _sut.GetUsersAsync(page: 1, pageSize: 10, Roles.User, CancellationToken.None);
+
+        result.TotalCount.Should().Be(2);
+        result.Items.Select(u => u.Name).Should().Equal("Bob", "Carol");
+        result.Items.Should().OnlyContain(u => u.Role == Roles.User);
+    }
+
+    [Fact]
+    public async Task GetUsersAsync_AdminRoleFilter_ReturnsOnlyAdmins()
+    {
+        await _sut.CreateUserAsync("Admin", "admin@example.com", Password, Roles.Admin, CancellationToken.None);
+        await _sut.CreateUserAsync("Bob", "bob@example.com", Password, Roles.User, CancellationToken.None);
+
+        var result = await _sut.GetUsersAsync(page: 1, pageSize: 10, Roles.Admin, CancellationToken.None);
+
+        result.TotalCount.Should().Be(1);
+        result.Items.Should().ContainSingle().Which.Name.Should().Be("Admin");
     }
 }

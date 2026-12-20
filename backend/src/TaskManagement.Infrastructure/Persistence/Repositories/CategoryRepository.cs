@@ -10,6 +10,8 @@ public sealed class CategoryRepository : ICategoryRepository
 
     public CategoryRepository(AppDbContext context)
     {
+        ArgumentNullException.ThrowIfNull(context);
+
         _context = context;
     }
 

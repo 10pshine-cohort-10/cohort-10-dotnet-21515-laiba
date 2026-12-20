@@ -1,6 +1,7 @@
 using FluentValidation;
 using TaskManagement.Application.Constants;
 using TaskManagement.Application.DTOs.Tasks;
+using TaskManagement.Domain.Constants;
 
 namespace TaskManagement.Application.Validators;
 
@@ -26,5 +27,9 @@ public sealed class TaskQueryValidator : AbstractValidator<TaskQuery>
         RuleFor(q => q.CategoryId)
             .NotEqual(Guid.Empty)
             .When(q => q.CategoryId.HasValue);
+
+        // No title is longer than this, so a longer search text could never match.
+        RuleFor(q => q.Search)
+            .MaximumLength(TaskConstraints.TitleMaxLength);
     }
 }

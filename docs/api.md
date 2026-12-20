@@ -4,6 +4,10 @@
 
 `https://localhost:7132` (Development, `https` profile in `launchSettings.json`). Send passwords and tokens only over HTTPS. The HTTP endpoint `http://localhost:5063` is loopback-only for local development and does not encrypt traffic. If an existing frontend `.env` uses that HTTP URL, update `VITE_API_BASE_URL` to `https://localhost:7132`. The OpenAPI document is at `/openapi/v1.json` (Development only).
 
+## Cross-origin requests (CORS)
+
+A browser front-end served from another origin may call the API only if its exact origin is listed in `Cors:AllowedOrigins`. Development allows `http://localhost:5173` (the Vite dev server, `appsettings.Development.json`); the base `appsettings.json` allows none. Each entry must be `scheme://host[:port]` with no path, trailing slash or wildcard, or the API refuses to start. Allowed: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, the `Authorization` and `Content-Type` request headers, and reading the `Retry-After` response header. Credentials (cookies) are not allowed; send the bearer token in the `Authorization` header.
+
 ## Authentication
 
 JWT bearer tokens. Call `POST /api/auth/login` and send the returned token on every other request:
@@ -53,7 +57,7 @@ Errors raised by the application use ProblemDetails, whatever the `Accept` heade
 | POST | `/api/auth/register` | Register a new account (always role `User`) | Public |
 | POST | `/api/auth/login` | Exchange email + password for an access token | Public |
 | GET | `/api/users/me` | Current user's profile | Any authenticated user |
-| GET | `/api/users?page=1&pageSize=20` | Paged list of users (id, name, email) | Admin |
+| GET | `/api/users?page=1&pageSize=20&role=User` | Paged list of users (id, name, email, role), optionally of one role | Admin |
 | GET | `/api/tasks` | Paged, filterable task list - Admin: all tasks; User: only tasks assigned to them | Any authenticated user |
 | GET | `/api/tasks/{id}` | Task detail (User: own assigned tasks only, otherwise 404) | Any authenticated user |
 | POST | `/api/tasks` | Create a task, optionally assigned | Admin |
@@ -88,9 +92,9 @@ Each client IP address gets `LoginRateLimit:PermitLimit` attempts (default 10, s
 
 ### GET /api/users
 
-Query: `page` (default 1, 1-21474836), `pageSize` (default 20, 1-100).
+Query: `page` (default 1, 1-21474836), `pageSize` (default 20, 1-100), optional `role` (`Admin` or `User`, exact case). `role=User` lists exactly the accounts a task can be assigned to; a user is `Admin` if they have the Admin role, otherwise `User`.
 
-`200` -> `{ "items": [{ "id", "name", "email" }], "page", "pageSize", "totalCount", "totalPages" }`. Errors: `400`, `401`, `403`.
+`200` -> `{ "items": [{ "id", "name", "email", "role" }], "page", "pageSize", "totalCount", "totalPages" }`. Errors: `400` (including an unknown `role`), `401`, `403`.
 
 ## Tasks
 
@@ -137,7 +141,7 @@ Request: `{ "status": "InProgress" }` -> `200` with the task. Errors: `400`, `40
 
 ### GET /api/tasks
 
-Query: `page` (default 1), `pageSize` (default 20, max 100), optional `status`, `priority`, `categoryId`.
+Query: `page` (default 1, 1-21474836), `pageSize` (default 20, 1-100), optional `status`, `priority`, `categoryId`, and `search` (up to 200 characters: the title must contain it, ignoring case and surrounding spaces; blank means no title filter). All filters combine with each other, with paging and with the caller's visibility (a User only searches their own tasks).
 Sorted by due date ascending (tasks without a due date last), then newest first.
 
 `200` -> `{ "items": [ task, … ], "page", "pageSize", "totalCount", "totalPages" }`. Errors: `400`, `401`.
