@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using TaskManagement.Domain.Constants;
 using TaskManagement.Domain.Entities;
 using TaskManagement.Infrastructure.Identity;
+using TaskManagement.Infrastructure.Persistence.Converters;
 
 namespace TaskManagement.Infrastructure.Persistence.Configurations;
 
@@ -32,6 +33,13 @@ public sealed class TaskItemConfiguration : IEntityTypeConfiguration<TaskItem>
         builder.Property(t => t.Priority)
             .HasConversion<string>()
             .HasMaxLength(TaskConstraints.EnumMaxLength);
+
+        // Saved as UTC; the converter keeps them marked as UTC when read back, so the API sends them with "Z".
+        builder.Property(t => t.CreatedAtUtc)
+            .HasConversion<UtcDateTimeConverter>();
+
+        builder.Property(t => t.UpdatedAtUtc)
+            .HasConversion<UtcDateTimeConverter>();
 
         // Foreign keys without navigation properties, so the Domain never references Identity types.
         builder.HasOne<Category>()

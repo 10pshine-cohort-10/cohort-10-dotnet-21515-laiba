@@ -15,6 +15,7 @@ public class TaskRepositoryTests : IAsyncLifetime
 {
     private const string Password = "Str0ng!Pass";
     private static readonly DateTime BaseTime = new(2026, 6, 1, 8, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime UpdatedTime = BaseTime.AddHours(3);
     private static readonly Guid Work = CategoryConfiguration.SeededCategories["Work"];
     private static readonly Guid Study = CategoryConfiguration.SeededCategories["Study"];
 
@@ -109,6 +110,40 @@ public class TaskRepositoryTests : IAsyncLifetime
 
         result!.AssignedToUserId.Should().BeNull();
         result.AssignedToName.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_ReadBack_TimestampsAreUtcAndUnchanged()
+    {
+        var task = await AddTaskWithDistinctTimestampsAsync();
+
+        var result = await _sut.GetByIdAsync(task.Id, null, CancellationToken.None);
+
+        ShouldBeSameUtcInstant(result!.CreatedAtUtc, BaseTime);
+        ShouldBeSameUtcInstant(result.UpdatedAtUtc, UpdatedTime);
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_ReadBack_TimestampsAreUtcAndUnchanged()
+    {
+        await AddTaskWithDistinctTimestampsAsync();
+
+        var result = await _sut.GetPagedAsync(new TaskQuery(), null, CancellationToken.None);
+
+        var item = result.Items.Should().ContainSingle().Subject;
+        ShouldBeSameUtcInstant(item.CreatedAtUtc, BaseTime);
+        ShouldBeSameUtcInstant(item.UpdatedAtUtc, UpdatedTime);
+    }
+
+    [Fact]
+    public async Task GetForUpdateAsync_ReadBack_TimestampsAreUtcAndUnchanged()
+    {
+        var task = await AddTaskWithDistinctTimestampsAsync();
+
+        var result = await _sut.GetForUpdateAsync(task.Id, null, CancellationToken.None);
+
+        ShouldBeSameUtcInstant(result!.CreatedAtUtc, BaseTime);
+        ShouldBeSameUtcInstant(result.UpdatedAtUtc, UpdatedTime);
     }
 
     [Fact]
@@ -264,6 +299,21 @@ public class TaskRepositoryTests : IAsyncLifetime
         TaskPriority priority = TaskPriority.Medium,
         DateTime? createdAt = null) =>
         new(title, null, priority, dueDate, category ?? Work, assignee, _adminId, createdAt ?? BaseTime);
+
+    private async Task<TaskItem> AddTaskWithDistinctTimestampsAsync()
+    {
+        var task = NewTask("Timestamps", null, createdAt: BaseTime);
+        task.ChangeStatus(TaskItemStatus.InProgress, UpdatedTime);
+        await AddTasksAsync(task);
+        return task;
+    }
+
+    // DateTime equality ignores Kind, so the kind is checked on its own.
+    private static void ShouldBeSameUtcInstant(DateTime actual, DateTime expected)
+    {
+        actual.Kind.Should().Be(DateTimeKind.Utc);
+        actual.Should().Be(expected);
+    }
 
     private async Task AddTasksAsync(params TaskItem[] tasks)
     {

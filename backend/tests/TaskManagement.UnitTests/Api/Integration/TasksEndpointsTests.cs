@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -95,6 +96,49 @@ public class TasksEndpointsTests : IClassFixture<ApiFactory>
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         body.GetProperty("status").GetString().Should().Be("Pending");
         body.GetProperty("priority").GetString().Should().Be("High");
+    }
+
+    [Fact]
+    public async Task CreateTask_Response_TimestampsAreUtcWithZSuffix()
+    {
+        var admin = await AdminClientAsync();
+
+        var response = await admin.PostAsJsonAsync(TasksUrl, Request(), Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        ShouldBeUtcTimestamp(body, "createdAtUtc");
+        ShouldBeUtcTimestamp(body, "updatedAtUtc");
+    }
+
+    [Fact]
+    public async Task GetTasks_ListItems_TimestampsAreUtcWithZSuffix()
+    {
+        var marker = UniqueMarker();
+        await CreateTaskAsync(Request() with { Title = $"Timestamps {marker}" });
+        var admin = await AdminClientAsync();
+
+        var body = await admin.GetFromJsonAsync<JsonElement>($"{TasksUrl}?search={marker}");
+
+        var item = body.GetProperty("items").EnumerateArray().Should().ContainSingle().Subject;
+        ShouldBeUtcTimestamp(item, "createdAtUtc");
+        ShouldBeUtcTimestamp(item, "updatedAtUtc");
+    }
+
+    [Fact]
+    public async Task UpdateStatus_Response_UpdatedAtUtcIsUtcWithZSuffix()
+    {
+        var admin = await AdminClientAsync();
+        var task = await CreateTaskAsync(Request());
+
+        var response = await admin.PatchAsJsonAsync(
+            $"{TasksUrl}/{task.Id}/status",
+            new UpdateTaskStatusRequest(TaskItemStatus.InProgress),
+            Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        ShouldBeUtcTimestamp(body, "updatedAtUtc");
     }
 
     [Fact]
@@ -490,6 +534,15 @@ public class TasksEndpointsTests : IClassFixture<ApiFactory>
 
     // The test class shares one database, so search tests use a marker no other test's titles contain.
     private static string UniqueMarker() => Guid.NewGuid().ToString("N")[..12];
+
+    // Checks the raw JSON text: deserializing to DateTime would accept a value without the UTC marker.
+    private static void ShouldBeUtcTimestamp(JsonElement element, string propertyName)
+    {
+        var value = element.GetProperty(propertyName).GetString();
+
+        value.Should().EndWith("Z");
+        DateTimeOffset.Parse(value!, CultureInfo.InvariantCulture).Offset.Should().Be(TimeSpan.Zero);
+    }
 
     private static SaveTaskRequest Request(Guid? assignee = null, DateOnly? dueDate = null) =>
         new("Integration task", "Details", TaskPriority.High, dueDate, Work, assignee);

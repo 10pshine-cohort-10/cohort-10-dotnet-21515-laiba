@@ -108,9 +108,11 @@ Enums are sent and received **by name**: `status` is `Pending` | `InProgress` | 
   "status": "Pending", "priority": "High", "dueDate": "2026-12-20",
   "categoryId": "…", "categoryName": "Work",
   "assignedToUserId": "…", "assignedToName": "Jane",
-  "createdByUserId": "…", "createdAtUtc": "…", "updatedAtUtc": "…"
+  "createdByUserId": "…", "createdAtUtc": "2026-12-01T09:30:00Z", "updatedAtUtc": "2026-12-02T14:05:12.345Z"
 }
 ```
+
+`createdAtUtc` and `updatedAtUtc` are UTC ISO 8601 date-times that always end in `Z`; convert them to local time for display. `dueDate` is a date only (`yyyy-MM-dd`) with no time zone.
 
 ### Rules
 
