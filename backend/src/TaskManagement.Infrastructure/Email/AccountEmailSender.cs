@@ -11,6 +11,8 @@ namespace TaskManagement.Infrastructure.Email;
 /// <summary>
 /// Writes the account emails and queues them. Links point at the configured front-end, and carry the user
 /// id and token in the URL fragment, which browsers never send to a server or put in a Referer header.
+/// While email is off (Smtp:Host is empty) nothing is written or queued, so no link is ever built from an
+/// empty AccountEmails:FrontendBaseUrl.
 /// </summary>
 public sealed class AccountEmailSender : IAccountEmailSender
 {
@@ -21,25 +23,34 @@ public sealed class AccountEmailSender : IAccountEmailSender
 
     private readonly IEmailQueue _queue;
     private readonly AccountEmailOptions _options;
+    private readonly IOptionsMonitor<SmtpOptions> _smtp;
     private readonly ILogger<AccountEmailSender> _logger;
 
     public AccountEmailSender(
         IEmailQueue queue,
         IOptions<AccountEmailOptions> options,
+        IOptionsMonitor<SmtpOptions> smtp,
         ILogger<AccountEmailSender> logger)
     {
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(smtp);
         ArgumentNullException.ThrowIfNull(logger);
 
         _queue = queue;
         _options = options.Value;
+        _smtp = smtp;
         _logger = logger;
     }
 
     public bool SendPasswordReset(AccountToken token)
     {
         ArgumentNullException.ThrowIfNull(token);
+
+        if (!IsEmailEnabled())
+        {
+            return false;
+        }
 
         var link = BuildLink(ResetPasswordPath, ("userId", token.UserId.ToString()), ("token", token.Token));
 
@@ -66,6 +77,11 @@ public sealed class AccountEmailSender : IAccountEmailSender
     {
         ArgumentNullException.ThrowIfNull(token);
 
+        if (!IsEmailEnabled())
+        {
+            return false;
+        }
+
         var link = BuildLink(
             ConfirmEmailPath,
             ("userId", token.UserId.ToString()),
@@ -88,6 +104,17 @@ public sealed class AccountEmailSender : IAccountEmailSender
                 "You asked to use this address to sign in to your account. Open this link to confirm:",
                 link,
                 "If you did not ask for this, ignore this email and your sign-in email stays the same.")));
+    }
+
+    private bool IsEmailEnabled()
+    {
+        if (_smtp.CurrentValue.IsConfigured)
+        {
+            return true;
+        }
+
+        _logger.LogWarning("Email is turned off (Smtp:Host is empty), so an account email was not sent");
+        return false;
     }
 
     private bool Enqueue(EmailMessage message)

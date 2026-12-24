@@ -8,23 +8,11 @@ using TaskManagement.Domain.Constants;
 namespace TaskManagement.UnitTests.Application.Validators;
 
 /// <summary>
-/// The small validators of the role, password and email operations.
+/// The small validators of the password and email operations.
 /// </summary>
 public class AccountRequestValidatorTests
 {
     private const string StrongPassword = "Str0ng!Pass";
-
-    [Theory]
-    [InlineData(Roles.Admin, true)]
-    [InlineData(Roles.User, true)]
-    [InlineData("Owner", false)]
-    [InlineData("ADMIN", false)]
-    public void ChangeRoleValidator_Role_AcceptsOnlyKnownRoles(string role, bool expected)
-    {
-        ArgumentNullException.ThrowIfNull(role);
-
-        new ChangeRoleRequestValidator().Validate(new ChangeRoleRequest(role)).IsValid.Should().Be(expected);
-    }
 
     [Fact]
     public void ResetPasswordValidator_ShortPassword_ReturnsNewPasswordError()

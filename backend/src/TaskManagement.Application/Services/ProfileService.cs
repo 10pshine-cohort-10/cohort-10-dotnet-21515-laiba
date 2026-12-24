@@ -186,11 +186,11 @@ public sealed partial class ProfileService : IProfileService
 
         var token = await _identityService.CreateEmailChangeTokenAsync(userId, newEmail, cancellationToken);
 
-        // The user is signed in and asked for this email, so say so when it cannot be sent instead of
-        // answering as if a link were on its way. Nothing changed yet, so the request can simply be repeated.
+        // The user is signed in and asked for this email, so say so when it cannot be sent (email turned off or
+        // queue full) instead of answering as if a link were on its way. Nothing changed yet, so the request can simply be repeated.
         if (!_accountEmails.SendEmailChangeConfirmation(token))
         {
-            _logger.LogWarning("User {UserId} asked to change their email, but the link could not be queued", userId);
+            _logger.LogWarning("User {UserId} asked to change their email, but the link could not be sent", userId);
             throw new ServiceUnavailableException(ErrorMessages.EmailNotQueued);
         }
 

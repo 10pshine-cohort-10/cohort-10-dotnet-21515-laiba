@@ -14,6 +14,7 @@ public class AccountEmailSenderTests
     private const string FrontendBaseUrl = "https://tasks.example.com/";
 
     private readonly Mock<IEmailQueue> _queue = new();
+    private readonly Mock<IOptionsMonitor<SmtpOptions>> _smtp = new();
     private readonly AccountEmailSender _sut;
     private EmailMessage? _queued;
 
@@ -22,9 +23,11 @@ public class AccountEmailSenderTests
         _queue.Setup(q => q.TryEnqueue(It.IsAny<EmailMessage>()))
             .Callback<EmailMessage>(m => _queued = m)
             .Returns(true);
+        _smtp.Setup(o => o.CurrentValue).Returns(new SmtpOptions { Host = "smtp.example.com" });
         _sut = new AccountEmailSender(
             _queue.Object,
             Options.Create(new AccountEmailOptions { FrontendBaseUrl = FrontendBaseUrl, TokenLifetimeMinutes = 30 }),
+            _smtp.Object,
             NullLogger<AccountEmailSender>.Instance);
     }
 
@@ -84,5 +87,38 @@ public class AccountEmailSenderTests
 
         _sut.SendEmailChangeConfirmation(new AccountToken(Guid.NewGuid(), "Jane", "new@example.com", "t"))
             .Should().BeFalse();
+    }
+
+    [Fact]
+    public void SendPasswordReset_EmailTurnedOffAndNoFrontendUrl_ReturnsFalseAndQueuesNothing()
+    {
+        var sut = CreateSenderWithEmailTurnedOff();
+
+        sut.SendPasswordReset(new AccountToken(Guid.NewGuid(), "Jane", "jane@example.com", "t"))
+            .Should().BeFalse();
+
+        _queue.Verify(q => q.TryEnqueue(It.IsAny<EmailMessage>()), Times.Never);
+    }
+
+    [Fact]
+    public void SendEmailChangeConfirmation_EmailTurnedOffAndNoFrontendUrl_ReturnsFalseAndQueuesNothing()
+    {
+        var sut = CreateSenderWithEmailTurnedOff();
+
+        sut.SendEmailChangeConfirmation(new AccountToken(Guid.NewGuid(), "Jane", "new@example.com", "t"))
+            .Should().BeFalse();
+
+        _queue.Verify(q => q.TryEnqueue(It.IsAny<EmailMessage>()), Times.Never);
+    }
+
+    private AccountEmailSender CreateSenderWithEmailTurnedOff()
+    {
+        var smtp = new Mock<IOptionsMonitor<SmtpOptions>>();
+        smtp.Setup(o => o.CurrentValue).Returns(new SmtpOptions { Host = string.Empty });
+        return new AccountEmailSender(
+            _queue.Object,
+            Options.Create(new AccountEmailOptions { FrontendBaseUrl = string.Empty }),
+            smtp.Object,
+            NullLogger<AccountEmailSender>.Instance);
     }
 }

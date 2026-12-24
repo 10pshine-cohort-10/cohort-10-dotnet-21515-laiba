@@ -55,12 +55,13 @@ public sealed class AccountService : IAccountService
             return;
         }
 
-        // Queued, so the response takes the same time whether or not an email is sent. A refused email is only
-        // logged: telling the caller would reveal that the account exists.
+        // Queued, so the response takes the same time whether or not an email is sent. An email that cannot be
+        // sent (email turned off or queue full) is only logged: telling the caller would reveal that the account
+        // exists.
         if (!_accountEmails.SendPasswordReset(token))
         {
             _logger.LogWarning(
-                "Password reset requested for user {UserId}, but the reset link could not be queued",
+                "Password reset requested for user {UserId}, but the reset link could not be sent",
                 token.UserId);
             return;
         }

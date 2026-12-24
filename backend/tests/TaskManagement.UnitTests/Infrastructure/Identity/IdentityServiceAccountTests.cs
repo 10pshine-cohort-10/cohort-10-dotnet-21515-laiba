@@ -14,7 +14,7 @@ using TaskManagement.UnitTests.Common;
 namespace TaskManagement.UnitTests.Infrastructure.Identity;
 
 /// <summary>
-/// Role changes, profile updates and the emailed-token flows against the real Identity stores on SQLite.
+/// Session stamps, profile updates and the emailed-token flows against the real Identity stores on SQLite.
 /// </summary>
 public class IdentityServiceAccountTests : IAsyncLifetime
 {
@@ -33,89 +33,6 @@ public class IdentityServiceAccountTests : IAsyncLifetime
     public async Task DisposeAsync() => await _host.DisposeAsync();
 
     [Fact]
-    public async Task ChangeRoleAsync_PromoteUser_MakesThemAdminWithOnlyTheAdminRole()
-    {
-        await CreateAsync("Admin", Roles.Admin);
-        var bob = await CreateAsync("Bob", Roles.User);
-
-        var change = await _sut.ChangeRoleAsync(bob, Roles.Admin, CancellationToken.None);
-
-        change.PreviousRole.Should().Be(Roles.User);
-        change.User.Role.Should().Be(Roles.Admin);
-        (await _sut.GetUserRolesAsync(bob, CancellationToken.None)).Should().Equal(Roles.Admin);
-    }
-
-    [Fact]
-    public async Task ChangeRoleAsync_DemoteOneOfTwoAdmins_MakesThemUser()
-    {
-        await CreateAsync("Admin", Roles.Admin);
-        var second = await CreateAsync("Second", Roles.Admin);
-
-        var change = await _sut.ChangeRoleAsync(second, Roles.User, CancellationToken.None);
-
-        change.User.Role.Should().Be(Roles.User);
-        (await _sut.GetUserRolesAsync(second, CancellationToken.None)).Should().Equal(Roles.User);
-    }
-
-    [Fact]
-    public async Task ChangeRoleAsync_DemoteLastAdmin_ThrowsConflictAndKeepsAdminRole()
-    {
-        var admin = await CreateAsync("Admin", Roles.Admin);
-        await CreateAsync("Bob", Roles.User);
-
-        var act = () => _sut.ChangeRoleAsync(admin, Roles.User, CancellationToken.None);
-
-        await act.Should().ThrowAsync<ConflictException>().WithMessage(ErrorMessages.LastAdmin);
-        (await _sut.GetUserRolesAsync(admin, CancellationToken.None)).Should().Equal(Roles.Admin);
-    }
-
-    [Fact]
-    public async Task ChangeRoleAsync_SecondAdminDemotedThenFirst_RefusesTheLastOne()
-    {
-        var first = await CreateAsync("First", Roles.Admin);
-        var second = await CreateAsync("Second", Roles.Admin);
-
-        await _sut.ChangeRoleAsync(second, Roles.User, CancellationToken.None);
-        var act = () => _sut.ChangeRoleAsync(first, Roles.User, CancellationToken.None);
-
-        await act.Should().ThrowAsync<ConflictException>();
-    }
-
-    [Fact]
-    public async Task ChangeRoleAsync_RoleChanges_EndsTheUsersSessionsAndRenewsAdminRoleStamp()
-    {
-        await CreateAsync("Admin", Roles.Admin);
-        var bob = await CreateAsync("Bob", Roles.User);
-        var session = (await _sut.ValidateCredentialsAsync("bob@example.com", Password, CancellationToken.None))!;
-        var adminStampBefore = await AdminRoleStampAsync();
-
-        await _sut.ChangeRoleAsync(bob, Roles.Admin, CancellationToken.None);
-
-        (await _sut.IsSessionValidAsync(bob, session.SessionStamp, CancellationToken.None)).Should().BeFalse();
-        (await AdminRoleStampAsync()).Should().NotBe(adminStampBefore);
-    }
-
-    [Fact]
-    public async Task ChangeRoleAsync_SameRole_ChangesNothingAndKeepsSessions()
-    {
-        var bob = await CreateAsync("Bob", Roles.User);
-        var session = (await _sut.ValidateCredentialsAsync("bob@example.com", Password, CancellationToken.None))!;
-
-        var change = await _sut.ChangeRoleAsync(bob, Roles.User, CancellationToken.None);
-
-        change.PreviousRole.Should().Be(Roles.User);
-        (await _sut.IsSessionValidAsync(bob, session.SessionStamp, CancellationToken.None)).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task ChangeRoleAsync_UnknownUser_ThrowsNotFoundException()
-    {
-        var act = () => _sut.ChangeRoleAsync(Guid.NewGuid(), Roles.Admin, CancellationToken.None);
-
-        await act.Should().ThrowAsync<NotFoundException>();
-    }
-
-    [Fact]
     public async Task IsSessionValidAsync_StampFromAnotherUser_ReturnsFalse()
     {
         await CreateAsync("Bob", Roles.User);
@@ -123,21 +40,6 @@ public class IdentityServiceAccountTests : IAsyncLifetime
         var bobSession = (await _sut.ValidateCredentialsAsync("bob@example.com", Password, CancellationToken.None))!;
 
         (await _sut.IsSessionValidAsync(carol, bobSession.SessionStamp, CancellationToken.None)).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task GetUsersAsync_Search_MatchesNameOrEmailIgnoringCase()
-    {
-        await CreateAsync("Alice", Roles.User);
-        await CreateAsync("Bob", Roles.User, "robert@example.com");
-        await CreateAsync("Carol", Roles.User);
-
-        var byName = await _sut.GetUsersAsync(1, 10, null, "ALI", CancellationToken.None);
-        var byEmail = await _sut.GetUsersAsync(1, 10, null, "robert@", CancellationToken.None);
-
-        byName.Items.Select(u => u.Name).Should().Equal("Alice");
-        byEmail.Items.Select(u => u.Name).Should().Equal("Bob");
-        byEmail.TotalCount.Should().Be(1);
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
+using TaskManagement.Application.DTOs.Auth;
 using TaskManagement.Application.DTOs.Users;
 using TaskManagement.Application.Exceptions;
 using TaskManagement.Application.Interfaces;
@@ -73,15 +74,16 @@ public class IdentityServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ValidateCredentialsAsync_CorrectPassword_ReturnsUserWithRole()
+    public async Task ValidateCredentialsAsync_CorrectPassword_ReturnsUserWithRoleAndSessionStamp()
     {
         var created = await _sut.CreateUserAsync("Jane", "jane@example.com", Password, Roles.Admin, CancellationToken.None);
 
         var result = await _sut.ValidateCredentialsAsync("jane@example.com", Password, CancellationToken.None);
 
-        var user = result.Should().BeOfType<UserDto>().Subject;
-        user.Should().BeEquivalentTo(created);
-        user.Role.Should().Be(Roles.Admin);
+        var authenticated = result.Should().BeOfType<AuthenticatedUser>().Subject;
+        authenticated.User.Should().BeEquivalentTo(created);
+        authenticated.User.Role.Should().Be(Roles.Admin);
+        authenticated.SessionStamp.Should().NotBeNullOrEmpty();
     }
 
     [Fact]

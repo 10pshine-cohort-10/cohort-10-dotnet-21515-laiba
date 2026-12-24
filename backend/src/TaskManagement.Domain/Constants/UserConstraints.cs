@@ -14,6 +14,4 @@ public static class UserConstraints
 
     // Server-generated avatar file names: 32 hex digits plus an extension such as ".webp".
     public const int AvatarFileNameMaxLength = 64;
-
-    public const int SearchMaxLength = 100;
 }

@@ -124,7 +124,8 @@ public sealed class ProfileController : ControllerBase
 
     /// <summary>
     /// Starts an email change by sending a confirmation link to the new address. The sign-in email changes only
-    /// when that link is opened. Limited per client IP address. Returns 503 when the link cannot be queued.
+    /// when that link is opened. Limited per client IP address. Returns 503 when the link cannot be sent: email
+    /// is turned off or the queue is full.
     /// </summary>
     [HttpPost(ApiRoutes.ProfileEmail)]
     [EnableRateLimiting(RateLimitPolicies.AccountSecurity)]
