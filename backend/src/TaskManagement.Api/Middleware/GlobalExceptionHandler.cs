@@ -89,6 +89,7 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
             Detail = ValidationErrorDetail,
         },
         InvalidCredentialsException => Create(StatusCodes.Status401Unauthorized, exception.Message),
+        ForbiddenException => Create(StatusCodes.Status403Forbidden, exception.Message),
         NotFoundException => Create(StatusCodes.Status404NotFound, exception.Message),
         ConflictException => Create(StatusCodes.Status409Conflict, exception.Message),
         ServiceUnavailableException => Create(StatusCodes.Status503ServiceUnavailable, exception.Message),

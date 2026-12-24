@@ -20,6 +20,18 @@ public static class ApiRoutes
     /// <summary>Current-user endpoint, relative to <see cref="Users"/>.</summary>
     public const string CurrentUser = "me";
 
+    /// <summary>Base route for task endpoints.</summary>
+    public const string Tasks = "api/tasks";
+
+    /// <summary>A single task, relative to <see cref="Tasks"/>.</summary>
+    public const string TaskById = "{id:guid}";
+
+    /// <summary>A task's status, relative to <see cref="Tasks"/>.</summary>
+    public const string TaskStatus = "{id:guid}/status";
+
+    /// <summary>Base route for category endpoints.</summary>
+    public const string Categories = "api/categories";
+
     /// <summary>Health check endpoint.</summary>
     public const string Health = "/health";
 }

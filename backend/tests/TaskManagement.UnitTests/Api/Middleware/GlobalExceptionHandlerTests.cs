@@ -23,6 +23,7 @@ public class GlobalExceptionHandlerTests
     {
         { new ValidationException([new ValidationFailure("Email", "Email is required.")]), StatusCodes.Status400BadRequest },
         { new InvalidCredentialsException(), StatusCodes.Status401Unauthorized },
+        { new ForbiddenException(ErrorMessages.AdminOnly), StatusCodes.Status403Forbidden },
         { new NotFoundException("User 'x' was not found."), StatusCodes.Status404NotFound },
         { new ConflictException(ErrorMessages.DuplicateEmail), StatusCodes.Status409Conflict },
         { new ServiceUnavailableException(ErrorMessages.EmailNotQueued), StatusCodes.Status503ServiceUnavailable },

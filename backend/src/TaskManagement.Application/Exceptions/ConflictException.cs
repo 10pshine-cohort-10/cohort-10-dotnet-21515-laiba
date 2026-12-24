@@ -10,4 +10,11 @@ public sealed class ConflictException : Exception
     {
         ArgumentNullException.ThrowIfNull(message);
     }
+
+    public ConflictException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(innerException);
+    }
 }
