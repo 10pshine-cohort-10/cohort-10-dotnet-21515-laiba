@@ -25,6 +25,7 @@ public class GlobalExceptionHandlerTests
         { new InvalidCredentialsException(), StatusCodes.Status401Unauthorized },
         { new NotFoundException("User 'x' was not found."), StatusCodes.Status404NotFound },
         { new ConflictException(ErrorMessages.DuplicateEmail), StatusCodes.Status409Conflict },
+        { new ServiceUnavailableException(ErrorMessages.EmailNotQueued), StatusCodes.Status503ServiceUnavailable },
         { new InvalidOperationException(SensitiveMessage), StatusCodes.Status500InternalServerError },
     };
 

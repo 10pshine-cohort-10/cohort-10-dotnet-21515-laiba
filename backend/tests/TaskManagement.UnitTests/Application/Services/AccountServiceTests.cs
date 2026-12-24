@@ -49,9 +49,25 @@ public class AccountServiceTests
         _identityService
             .Setup(s => s.CreatePasswordResetTokenAsync("jane@example.com", It.IsAny<CancellationToken>()))
             .ReturnsAsync(token);
+        _accountEmails.Setup(e => e.SendPasswordReset(token)).Returns(true);
 
         await _sut.RequestPasswordResetAsync(new ForgotPasswordRequest(" jane@example.com "), CancellationToken.None);
 
+        _accountEmails.Verify(e => e.SendPasswordReset(token), Times.Once);
+    }
+
+    [Fact]
+    public async Task RequestPasswordResetAsync_QueueRefusesTheEmail_CompletesLikeAnyOtherRequest()
+    {
+        var token = new AccountToken(Guid.NewGuid(), "Jane", "jane@example.com", "token");
+        _identityService
+            .Setup(s => s.CreatePasswordResetTokenAsync("jane@example.com", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(token);
+        _accountEmails.Setup(e => e.SendPasswordReset(token)).Returns(false);
+
+        var act = () => _sut.RequestPasswordResetAsync(new ForgotPasswordRequest("jane@example.com"), CancellationToken.None);
+
+        await act.Should().NotThrowAsync();
         _accountEmails.Verify(e => e.SendPasswordReset(token), Times.Once);
     }
 

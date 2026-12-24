@@ -124,7 +124,7 @@ public sealed class ProfileController : ControllerBase
 
     /// <summary>
     /// Starts an email change by sending a confirmation link to the new address. The sign-in email changes only
-    /// when that link is opened. Limited per client IP address.
+    /// when that link is opened. Limited per client IP address. Returns 503 when the link cannot be queued.
     /// </summary>
     [HttpPost(ApiRoutes.ProfileEmail)]
     [EnableRateLimiting(RateLimitPolicies.AccountSecurity)]
@@ -133,6 +133,7 @@ public sealed class ProfileController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> RequestEmailChange(
         ChangeEmailRequest request,
         CancellationToken cancellationToken)

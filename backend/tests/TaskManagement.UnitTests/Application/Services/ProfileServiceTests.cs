@@ -166,6 +166,21 @@ public class ProfileServiceTests
             Times.Once);
     }
 
+    [Fact]
+    public async Task RemoveAvatarAsync_FileCannotBeDeleted_StillReturnsTheUpdatedProfile()
+    {
+        _identityService
+            .Setup(s => s.SetAvatarAsync(UserId, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("0123456789abcdef0123456789abcdef.png");
+        _fileStorage
+            .Setup(s => s.DeleteAsync("0123456789abcdef0123456789abcdef.png", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new UnauthorizedAccessException("Access to the path is denied."));
+
+        var profile = await _sut.RemoveAvatarAsync(UserId, CancellationToken.None);
+
+        profile.Should().Be(Profile("jane@example.com"));
+    }
+
     [Theory]
     [InlineData("../appsettings.json")]
     [InlineData("0123456789abcdef0123456789abcdef.svg")]
@@ -258,6 +273,7 @@ public class ProfileServiceTests
         _identityService
             .Setup(s => s.CreateEmailChangeTokenAsync(UserId, "new@example.com", It.IsAny<CancellationToken>()))
             .ReturnsAsync(token);
+        _accountEmails.Setup(e => e.SendEmailChangeConfirmation(token)).Returns(true);
 
         await _sut.RequestEmailChangeAsync(UserId, new ChangeEmailRequest(" new@example.com ", Password), CancellationToken.None);
 
@@ -265,6 +281,24 @@ public class ProfileServiceTests
         _identityService.Verify(
             s => s.ConfirmEmailChangeAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task RequestEmailChangeAsync_QueueRefusesTheEmail_ThrowsServiceUnavailableException()
+    {
+        var token = new AccountToken(UserId, "Jane", "new@example.com", "token");
+        _identityService
+            .Setup(s => s.CheckPasswordAsync(UserId, Password, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _identityService
+            .Setup(s => s.CreateEmailChangeTokenAsync(UserId, "new@example.com", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(token);
+        _accountEmails.Setup(e => e.SendEmailChangeConfirmation(token)).Returns(false);
+
+        var act = () => _sut.RequestEmailChangeAsync(UserId, new ChangeEmailRequest("new@example.com", Password), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<ServiceUnavailableException>())
+            .WithMessage(ErrorMessages.EmailNotQueued);
     }
 
     private static ProfileDto Profile(string email) =>

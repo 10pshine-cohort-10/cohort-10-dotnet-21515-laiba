@@ -62,12 +62,27 @@ public class AccountEmailSenderTests
     }
 
     [Fact]
-    public void SendPasswordReset_QueueFull_DoesNotThrow()
+    public void SendPasswordReset_Queued_ReturnsTrue()
+    {
+        _sut.SendPasswordReset(new AccountToken(Guid.NewGuid(), "Jane", "jane@example.com", "t"))
+            .Should().BeTrue();
+    }
+
+    [Fact]
+    public void SendPasswordReset_QueueFull_ReturnsFalseWithoutThrowing()
     {
         _queue.Setup(q => q.TryEnqueue(It.IsAny<EmailMessage>())).Returns(false);
 
-        var act = () => _sut.SendPasswordReset(new AccountToken(Guid.NewGuid(), "Jane", "jane@example.com", "t"));
+        _sut.SendPasswordReset(new AccountToken(Guid.NewGuid(), "Jane", "jane@example.com", "t"))
+            .Should().BeFalse();
+    }
 
-        act.Should().NotThrow();
+    [Fact]
+    public void SendEmailChangeConfirmation_QueueFull_ReturnsFalse()
+    {
+        _queue.Setup(q => q.TryEnqueue(It.IsAny<EmailMessage>())).Returns(false);
+
+        _sut.SendEmailChangeConfirmation(new AccountToken(Guid.NewGuid(), "Jane", "new@example.com", "t"))
+            .Should().BeFalse();
     }
 }

@@ -37,6 +37,8 @@ public class ApiFactory : WebApplicationFactory<Program>
 
     protected virtual int RegisterPermitLimit => 10_000;
 
+    protected virtual int AccountSecurityPermitLimit => 10_000;
+
     public const string UserPassword = "Str0ng!Pass";
 
     public async Task<string> CreateUserAndLoginAsync(string email)
@@ -95,6 +97,8 @@ public class ApiFactory : WebApplicationFactory<Program>
                 ["AdminSeed:Password"] = AdminPassword,
                 ["LoginRateLimit:PermitLimit"] = LoginPermitLimit.ToString(CultureInfo.InvariantCulture),
                 ["RegisterRateLimit:PermitLimit"] = RegisterPermitLimit.ToString(CultureInfo.InvariantCulture),
+                ["AccountSecurityRateLimit:PermitLimit"] =
+                    AccountSecurityPermitLimit.ToString(CultureInfo.InvariantCulture),
                 ["Serilog:WriteTo:1:Args:configure:0:Args:path"] =
                     Path.Combine(Path.GetTempPath(), "taskmanagement-tests", "log-.txt"),
             }));

@@ -185,9 +185,16 @@ public sealed partial class ProfileService : IProfileService
         }
 
         var token = await _identityService.CreateEmailChangeTokenAsync(userId, newEmail, cancellationToken);
-        _accountEmails.SendEmailChangeConfirmation(token);
 
-        _logger.LogInformation("User {UserId} asked to change their email; a confirmation link was sent", userId);
+        // The user is signed in and asked for this email, so say so when it cannot be sent instead of
+        // answering as if a link were on its way. Nothing changed yet, so the request can simply be repeated.
+        if (!_accountEmails.SendEmailChangeConfirmation(token))
+        {
+            _logger.LogWarning("User {UserId} asked to change their email, but the link could not be queued", userId);
+            throw new ServiceUnavailableException(ErrorMessages.EmailNotQueued);
+        }
+
+        _logger.LogInformation("User {UserId} asked to change their email; a confirmation link was queued", userId);
     }
 
     public async Task<AvatarFile?> GetAvatarAsync(string fileName, CancellationToken cancellationToken)
@@ -241,7 +248,7 @@ public sealed partial class ProfileService : IProfileService
         {
             await _fileStorage.DeleteAsync(fileName, CancellationToken.None);
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // The profile already points elsewhere; an orphaned file is harmless and can be cleaned up later.
             _logger.LogWarning(ex, "Could not delete the replaced profile picture {FileName}", fileName);

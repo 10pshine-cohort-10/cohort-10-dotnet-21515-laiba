@@ -1,3 +1,4 @@
+using System.Net.Mail;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -10,14 +11,15 @@ namespace TaskManagement.UnitTests.Infrastructure.Email;
 public class EmailDispatcherTests
 {
     [Fact]
-    public async Task ExecuteAsync_SendFails_LogsErrorWithoutBodyAndKeepsSendingLaterEmails()
+    public async Task ExecuteAsync_SendFails_LogsSanitizedErrorAndKeepsSendingLaterEmails()
     {
         var queue = new EmailQueue();
         var sender = new Mock<IEmailSender>();
         var logger = new Mock<ILogger<EmailDispatcher>>();
         var secondSent = new TaskCompletionSource();
+        // The SMTP error quotes the recipient, as real server replies do.
         sender.Setup(s => s.SendAsync(It.Is<EmailMessage>(m => m.To == "first@example.com"), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new System.Net.Mail.SmtpException("Mailbox unavailable"));
+            .ThrowsAsync(new SmtpFailedRecipientException(SmtpStatusCode.MailboxUnavailable, "first@example.com"));
         sender.Setup(s => s.SendAsync(It.Is<EmailMessage>(m => m.To == "second@example.com"), It.IsAny<CancellationToken>()))
             .Callback(() => secondSent.SetResult())
             .Returns(Task.CompletedTask);
@@ -34,8 +36,11 @@ public class EmailDispatcherTests
                 LogLevel.Error,
                 It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((state, _) =>
-                    !$"{state}".Contains("secret-token") && !$"{state}".Contains("first@example.com")),
-                It.IsAny<Exception>(),
+                    !$"{state}".Contains("secret-token")
+                    && !$"{state}".Contains("first@example.com")
+                    && $"{state}".Contains(nameof(SmtpFailedRecipientException))
+                    && $"{state}".Contains(nameof(SmtpStatusCode.MailboxUnavailable))),
+                It.Is<Exception?>(exception => exception == null),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
     }

@@ -1,3 +1,4 @@
+using System.Net.Mail;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using TaskManagement.Application.Interfaces;
@@ -42,8 +43,14 @@ public sealed class EmailDispatcher : BackgroundService
             // exception escaping a background service would stop the whole API.
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Neither the recipient nor the body is logged: the body holds a single-use link.
-                _logger.LogError(ex, "Sending an email failed: {Subject}", message.Subject);
+                // Neither the recipient nor the body is logged: the body holds a single-use link. The exception
+                // itself is not logged either, because SMTP errors can quote the recipient's address or the
+                // server's reply; only its type and the SMTP status code are.
+                _logger.LogError(
+                    "Sending an email failed: {Subject} ({ErrorType}, SMTP status {SmtpStatus})",
+                    message.Subject,
+                    ex.GetType().Name,
+                    (ex as SmtpException)?.StatusCode);
             }
         }
     }

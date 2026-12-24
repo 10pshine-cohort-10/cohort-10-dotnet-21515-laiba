@@ -115,6 +115,29 @@ public partial class ProfileEndpointsTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task Avatar_CachedCopy_MustBeRevalidatedAndStopsWorkingOnceRemoved()
+    {
+        var client = await UserClientAsync("profile-avatar-cache@example.com");
+        var uploaded = await UploadAsync(client, TestImages.Png(128, 128), "image/png", "me.png");
+        var url = (await uploaded.Content.ReadFromJsonAsync<ProfileDto>())!.AvatarUrl!;
+
+        var first = await _factory.CreateClient().GetAsync(url);
+        first.Headers.CacheControl!.Private.Should().BeTrue();
+        first.Headers.CacheControl.NoCache.Should().BeTrue();
+        first.Headers.CacheControl.Public.Should().BeFalse();
+        var etag = first.Headers.ETag!;
+
+        var revalidate = new HttpRequestMessage(HttpMethod.Get, url);
+        revalidate.Headers.IfNoneMatch.Add(etag);
+        (await _factory.CreateClient().SendAsync(revalidate)).StatusCode.Should().Be(HttpStatusCode.NotModified);
+
+        await client.DeleteAsync(AvatarUrl);
+        var afterRemoval = new HttpRequestMessage(HttpMethod.Get, url);
+        afterRemoval.Headers.IfNoneMatch.Add(etag);
+        (await _factory.CreateClient().SendAsync(afterRemoval)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task Avatar_ScriptDisguisedAsPng_Returns400AndStoresNothing()
     {
         var client = await UserClientAsync("profile-avatar-svg@example.com");

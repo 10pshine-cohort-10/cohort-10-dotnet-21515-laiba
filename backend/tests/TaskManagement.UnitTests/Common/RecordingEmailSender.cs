@@ -10,10 +10,14 @@ namespace TaskManagement.UnitTests.Common;
 public sealed class RecordingEmailSender : IEmailSender
 {
     private readonly ConcurrentQueue<EmailMessage> _sent = new();
+    private readonly ConcurrentQueue<EmailMessage> _failed = new();
 
     public bool Fail { get; set; }
 
     public IReadOnlyCollection<EmailMessage> Sent => _sent;
+
+    /// <summary>Emails whose delivery was attempted while <see cref="Fail"/> was set.</summary>
+    public IReadOnlyCollection<EmailMessage> Failed => _failed;
 
     public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
     {
@@ -21,6 +25,7 @@ public sealed class RecordingEmailSender : IEmailSender
 
         if (Fail)
         {
+            _failed.Enqueue(message);
             throw new System.Net.Mail.SmtpException("The SMTP server is unreachable.");
         }
 
@@ -29,13 +34,31 @@ public sealed class RecordingEmailSender : IEmailSender
     }
 
     /// <summary>Waits for the background dispatcher to send an email to <paramref name="to"/>.</summary>
-    public async Task<EmailMessage> WaitForEmailToAsync(string to)
+    public Task<EmailMessage> WaitForEmailToAsync(string to)
     {
         ArgumentNullException.ThrowIfNull(to);
 
+        return WaitForAsync(_sent, to, "sent");
+    }
+
+    /// <summary>
+    /// Waits for the background dispatcher to try, and fail, to send an email to <paramref name="to"/>.
+    /// </summary>
+    public Task<EmailMessage> WaitForFailedEmailToAsync(string to)
+    {
+        ArgumentNullException.ThrowIfNull(to);
+
+        return WaitForAsync(_failed, to, "attempted");
+    }
+
+    private static async Task<EmailMessage> WaitForAsync(
+        ConcurrentQueue<EmailMessage> messages,
+        string to,
+        string outcome)
+    {
         for (var attempt = 0; attempt < 100; attempt++)
         {
-            var message = _sent.LastOrDefault(m => string.Equals(m.To, to, StringComparison.OrdinalIgnoreCase));
+            var message = messages.LastOrDefault(m => string.Equals(m.To, to, StringComparison.OrdinalIgnoreCase));
             if (message is not null)
             {
                 return message;
@@ -44,6 +67,6 @@ public sealed class RecordingEmailSender : IEmailSender
             await Task.Delay(50);
         }
 
-        throw new TimeoutException($"No email to {to} was sent.");
+        throw new TimeoutException($"No email to {to} was {outcome}.");
     }
 }

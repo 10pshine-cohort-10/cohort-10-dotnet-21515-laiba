@@ -27,15 +27,26 @@ public sealed partial class LocalFileStorage : IFileStorage
         var path = ResolvePath(fileName);
         Directory.CreateDirectory(_rootPath);
 
-        // CreateNew: a stored file is never overwritten.
-        await using var file = new FileStream(
+        // CreateNew: a stored file is never overwritten. If the name is taken it throws before anything is
+        // created, so the cleanup below only ever deletes the file this call created.
+        var file = new FileStream(
             path,
             FileMode.CreateNew,
             FileAccess.Write,
             FileShare.None,
             bufferSize: 4096,
             useAsync: true);
-        await content.CopyToAsync(file, cancellationToken);
+        try
+        {
+            await content.CopyToAsync(file, cancellationToken);
+            await file.DisposeAsync();
+        }
+        catch
+        {
+            // A failed or cancelled copy must not leave a partial file behind.
+            await DiscardAsync(file, path);
+            throw;
+        }
     }
 
     public Task<Stream?> OpenReadAsync(string fileName, CancellationToken cancellationToken)
@@ -43,11 +54,18 @@ public sealed partial class LocalFileStorage : IFileStorage
         ArgumentNullException.ThrowIfNull(fileName);
 
         var path = ResolvePath(fileName);
-        Stream? stream = File.Exists(path)
-            ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true)
-            : null;
 
-        return Task.FromResult(stream);
+        // Opened directly, not after a File.Exists check, so a file deleted in between is still "not found".
+        // Any other failure, such as a permission error, is a real error and is not reported as missing.
+        try
+        {
+            return Task.FromResult<Stream?>(
+                new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true));
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return Task.FromResult<Stream?>(null);
+        }
     }
 
     public Task DeleteAsync(string fileName, CancellationToken cancellationToken)
@@ -61,6 +79,29 @@ public sealed partial class LocalFileStorage : IFileStorage
         }
 
         return Task.CompletedTask;
+    }
+
+    // Best effort, because the caller rethrows the original failure, which matters more than a cleanup error.
+    // Closing the stream releases the handle even when flushing what was left in its buffer fails.
+    private static async Task DiscardAsync(FileStream file, string path)
+    {
+        try
+        {
+            await file.DisposeAsync();
+        }
+        catch (IOException)
+        {
+            // The handle is closed; the unflushed bytes belong to the file that is deleted next.
+        }
+
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // An orphaned file is never referenced by a profile, so it is harmless.
+        }
     }
 
     // Only a plain file name directly in the root folder: no separators, no "..", nothing hidden.

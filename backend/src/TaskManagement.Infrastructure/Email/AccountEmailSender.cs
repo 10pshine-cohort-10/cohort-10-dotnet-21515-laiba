@@ -37,13 +37,13 @@ public sealed class AccountEmailSender : IAccountEmailSender
         _logger = logger;
     }
 
-    public void SendPasswordReset(AccountToken token)
+    public bool SendPasswordReset(AccountToken token)
     {
         ArgumentNullException.ThrowIfNull(token);
 
         var link = BuildLink(ResetPasswordPath, ("userId", token.UserId.ToString()), ("token", token.Token));
 
-        Enqueue(new EmailMessage(
+        return Enqueue(new EmailMessage(
             token.Email,
             $"Reset your {ProductName} password",
             RenderHtml(
@@ -62,7 +62,7 @@ public sealed class AccountEmailSender : IAccountEmailSender
                 "If you did not ask for this, you can ignore this email: your password stays the same.")));
     }
 
-    public void SendEmailChangeConfirmation(AccountToken token)
+    public bool SendEmailChangeConfirmation(AccountToken token)
     {
         ArgumentNullException.ThrowIfNull(token);
 
@@ -72,7 +72,7 @@ public sealed class AccountEmailSender : IAccountEmailSender
             ("email", token.Email),
             ("token", token.Token));
 
-        Enqueue(new EmailMessage(
+        return Enqueue(new EmailMessage(
             token.Email,
             $"Confirm your new {ProductName} email",
             RenderHtml(
@@ -90,12 +90,15 @@ public sealed class AccountEmailSender : IAccountEmailSender
                 "If you did not ask for this, ignore this email and your sign-in email stays the same.")));
     }
 
-    private void Enqueue(EmailMessage message)
+    private bool Enqueue(EmailMessage message)
     {
-        if (!_queue.TryEnqueue(message))
+        if (_queue.TryEnqueue(message))
         {
-            _logger.LogError("The email queue is full; an email was dropped: {Subject}", message.Subject);
+            return true;
         }
+
+        _logger.LogError("The email queue is full; an email was dropped: {Subject}", message.Subject);
+        return false;
     }
 
     private string BuildLink(string path, params (string Name, string Value)[] values)

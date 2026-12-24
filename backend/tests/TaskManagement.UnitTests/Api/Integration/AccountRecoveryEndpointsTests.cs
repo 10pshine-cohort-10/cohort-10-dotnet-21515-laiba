@@ -121,6 +121,11 @@ public partial class AccountRecoveryEndpointsTests : IClassFixture<ApiFactory>
                 .PostAsJsonAsync(ForgotUrl, new ForgotPasswordRequest("recovery-smtp-down@example.com"));
 
             response.StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+            // Delivery happens in the background: keep the server "down" until the attempt has really failed.
+            var failed = await _factory.Emails.WaitForFailedEmailToAsync("recovery-smtp-down@example.com");
+            failed.Subject.Should().Contain("Reset");
+            _factory.Emails.Sent.Should().NotContain(m => m.To == "recovery-smtp-down@example.com");
         }
         finally
         {

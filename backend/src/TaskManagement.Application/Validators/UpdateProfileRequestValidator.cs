@@ -26,6 +26,7 @@ public sealed partial class UpdateProfileRequestValidator : AbstractValidator<Up
     }
 
     // An optional +, then 7-32 digits, spaces, dashes, dots or brackets, starting with a digit or bracket.
-    [GeneratedRegex(@"^\+?[0-9(][0-9 ()\-.]{6,30}$", RegexOptions.CultureInvariant)]
+    // The pattern allows up to 33 characters with the +; the length check above keeps the total at 32.
+    [GeneratedRegex(@"^\+?[0-9(][0-9 ()\-.]{6,31}$", RegexOptions.CultureInvariant)]
     private static partial Regex PhoneNumberPattern();
 }

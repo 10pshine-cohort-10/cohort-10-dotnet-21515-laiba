@@ -40,6 +40,33 @@ public class UpdateProfileRequestValidatorTests
 
     [Theory]
     [InlineData("")]
+    [InlineData("+")]
+    public void Validate_PhoneAtMaximumLength_IsValid(string prefix)
+    {
+        ArgumentNullException.ThrowIfNull(prefix);
+
+        var phoneNumber = prefix + new string('1', UserConstraints.PhoneNumberMaxLength - prefix.Length);
+
+        _sut.Validate(new UpdateProfileRequest("Jane", null, phoneNumber)).IsValid.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("+")]
+    public void Validate_PhoneAboveMaximumLength_ReturnsPhoneError(string prefix)
+    {
+        ArgumentNullException.ThrowIfNull(prefix);
+
+        var phoneNumber = prefix + new string('1', UserConstraints.PhoneNumberMaxLength + 1 - prefix.Length);
+
+        _sut.Validate(new UpdateProfileRequest("Jane", null, phoneNumber)).Errors
+            .Should().ContainSingle(e =>
+                e.PropertyName == nameof(UpdateProfileRequest.PhoneNumber)
+                && e.ErrorMessage == ErrorMessages.InvalidPhoneNumber);
+    }
+
+    [Theory]
+    [InlineData("")]
     [InlineData("   ")]
     public void Validate_BlankName_ReturnsNameError(string name)
     {

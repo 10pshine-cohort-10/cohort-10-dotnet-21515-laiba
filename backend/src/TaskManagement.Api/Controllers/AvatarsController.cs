@@ -15,8 +15,11 @@ namespace TaskManagement.Api.Controllers;
 [AllowAnonymous]
 public sealed class AvatarsController : ControllerBase
 {
-    // A file name is never reused, so a picture can be cached for as long as the browser likes.
-    private const string CacheControl = "public, max-age=31536000, immutable";
+    // A file name is never reused, so its content never changes, but a replaced or removed picture must stop
+    // being served at once. So no shared cache may keep a copy, and the browser must ask again before each
+    // use. The ETag lets it do that cheaply: an unchanged picture is answered with 304 Not Modified, and a
+    // retired one with 404.
+    private const string CacheControl = "private, no-cache";
 
     private readonly IProfileService _profileService;
 
@@ -31,10 +34,12 @@ public sealed class AvatarsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets a profile picture by its server-generated file name.
+    /// Gets a profile picture by its server-generated file name. A request whose <c>If-None-Match</c> matches the
+    /// picture's ETag gets 304 Not Modified.
     /// </summary>
     [HttpGet(ApiRoutes.AvatarByFileName)]
     [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, "image/png", "image/jpeg", "image/webp")]
+    [ProducesResponseType(StatusCodes.Status304NotModified)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetAvatar(string fileName, CancellationToken cancellationToken)
     {
@@ -49,6 +54,7 @@ public sealed class AvatarsController : ControllerBase
         Response.Headers[HeaderNames.CacheControl] = CacheControl;
         Response.Headers[HeaderNames.XContentTypeOptions] = "nosniff";
         Response.Headers[HeaderNames.ContentSecurityPolicy] = "default-src 'none'; sandbox";
-        return File(avatar.Content, avatar.ContentType);
+        var entityTag = new EntityTagHeaderValue($"\"{fileName}\"");
+        return File(avatar.Content, avatar.ContentType, lastModified: null, entityTag);
     }
 }
