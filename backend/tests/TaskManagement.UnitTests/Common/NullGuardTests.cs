@@ -119,6 +119,11 @@ public class NullGuardTests
             return TimeProvider.System;
         }
 
+        if (type == typeof(Stream))
+        {
+            return Stream.Null;
+        }
+
         return type.IsInterface
             ? ((Mock)Activator.CreateInstance(typeof(Mock<>).MakeGenericType(type))!).Object
             : RuntimeHelpers.GetUninitializedObject(type);

@@ -51,6 +51,11 @@ public class ApiFactory : WebApplicationFactory<Program>
 
     protected virtual string AllowedCorsOrigin => FrontendOrigin;
 
+    // Email is on (an SMTP host is set) unless a test turns it off; Emails replaces the SMTP sender either way.
+    protected virtual string SmtpHost => "smtp.example.test";
+
+    protected virtual string AccountEmailsFrontendBaseUrl => FrontendOrigin;
+
     public const string UserPassword = "Str0ng!Pass";
 
     public async Task<string> CreateUserAndLoginAsync(string email)
@@ -111,7 +116,9 @@ public class ApiFactory : WebApplicationFactory<Program>
                 ["RegisterRateLimit:PermitLimit"] = RegisterPermitLimit.ToString(CultureInfo.InvariantCulture),
                 ["AccountSecurityRateLimit:PermitLimit"] =
                     AccountSecurityPermitLimit.ToString(CultureInfo.InvariantCulture),
-                ["AccountEmails:FrontendBaseUrl"] = FrontendOrigin,
+                ["AccountEmails:FrontendBaseUrl"] = AccountEmailsFrontendBaseUrl,
+                ["Smtp:Host"] = SmtpHost,
+                ["Smtp:SenderEmail"] = "noreply@example.test",
                 ["FileStorage:RootPath"] = AvatarRoot,
                 ["Cors:AllowedOrigins:0"] = AllowedCorsOrigin,
                 ["Serilog:WriteTo:1:Args:configure:0:Args:path"] =

@@ -84,7 +84,7 @@ public sealed class AuthService : IAuthService
             throw new InvalidCredentialsException();
         }
 
-        _logger.LogInformation("User {UserId} logged in", user.Id);
+        _logger.LogInformation("User {UserId} logged in", user.User.Id);
         return _tokenService.CreateAccessToken(user);
     }
 }

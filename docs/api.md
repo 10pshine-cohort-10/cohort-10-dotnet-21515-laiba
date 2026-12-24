@@ -50,7 +50,7 @@ Errors raised by the application use ProblemDetails, whatever the `Accept` heade
 | 409 | Email already registered, or a task was reassigned or deleted by another request while it was being changed |
 | 429 | Too many login or registration attempts from this IP address; the `Retry-After` header says how many seconds to wait |
 | 500 | Unexpected error - generic message only; details are logged, never returned (outside Development) |
-| 503 | The email queue is full, so an email change confirmation could not be queued; nothing changed, try again later |
+| 503 | An email change confirmation could not be sent (email is turned off or the queue is full); nothing changed |
 
 ## Endpoints
 
@@ -101,7 +101,7 @@ Each client IP address gets `LoginRateLimit:PermitLimit` attempts (default 10, s
 
 ### Account recovery and email confirmation
 
-`POST /api/auth/forgot-password` with `{ "email" }` -> `202` with no body, whether or not the email is registered. If it is, a reset link is queued for email. Errors: `400` (malformed email), `429`.
+`POST /api/auth/forgot-password` with `{ "email" }` -> `202` with no body, whether or not the email is registered. If it is and email is turned on, a reset link is queued for email. Errors: `400` (malformed email), `429`.
 
 `POST /api/auth/reset-password` with `{ "userId", "token", "newPassword" }` -> `204`. The link's token comes from ASP.NET Core Identity: it expires after `AccountEmails:TokenLifetimeMinutes` (default 30), works once (the reset renews the security stamp it is bound to) and signs the account out everywhere. Errors: `400` with `errors.Token` for an unknown, used or expired link, `errors.NewPassword` for a password the policy rejects (the link still works), `429`.
 
@@ -113,7 +113,7 @@ These endpoints, `POST /api/profile/password` and `POST /api/profile/email` shar
 
 ### Email delivery (SMTP)
 
-Emails are sent in the background from a bounded in-memory queue, so a request never waits for the mail server and its response never reveals whether an email was delivered. If the queue is full, the email is dropped and logged: `forgot-password` still answers `202`, so the response does not reveal whether the account exists, while `POST /api/profile/email` answers `503` so the signed-in user knows to try again. A failed send is logged with its subject, the exception type and the SMTP status code only (never the exception message, which can quote the recipient, nor the recipient or the link) and dropped; queued emails are lost if the API stops. Settings, all under `Smtp`: `Host`, `Port` (default 587), `EnableSsl` (default `true`, STARTTLS; may be `false` only for a mail catcher on `localhost`), `SenderEmail`, `SenderName`, `Username`, `Password`. Keep them in user-secrets or environment variables, never in appsettings files. While `Smtp:Host` is empty, no email is sent and each attempt is logged as an error. The API checks these settings at startup: once `Smtp:Host` is set, `AccountEmails:FrontendBaseUrl` must be an absolute `http` or `https` URL; while it is empty, `FrontendBaseUrl` may be empty too, so a deployment without email still starts.
+Emails are sent in the background from a bounded in-memory queue, so a request never waits for the mail server and its response never reveals whether an email was delivered. If the queue is full, the email is dropped and logged: `forgot-password` still answers `202`, so the response does not reveal whether the account exists, while `POST /api/profile/email` answers `503` so the signed-in user knows to try again. A failed send is logged with its subject, the exception type and the SMTP status code only (never the exception message, which can quote the recipient, nor the recipient or the link) and dropped; queued emails are lost if the API stops. Settings, all under `Smtp`: `Host`, `Port` (default 587), `EnableSsl` (default `true`, STARTTLS; may be `false` only for a mail catcher on `localhost`), `SenderEmail`, `SenderName`, `Username`, `Password`. Keep them in user-secrets or environment variables, never in appsettings files. While `Smtp:Host` is empty, no email is sent and each attempt is logged as an error. The API checks these settings at startup: once `Smtp:Host` is set, `AccountEmails:FrontendBaseUrl` must be an absolute `http` or `https` URL; while it is empty, `FrontendBaseUrl` may be empty too, so a deployment without email still starts. With email turned off, no account email is written or queued: `forgot-password` still answers `202` and `POST /api/profile/email` answers `503`.
 
 ### GET /api/users/me
 
@@ -140,7 +140,7 @@ Every profile endpoint acts on the user in the token only, and none of them can 
 - `PUT /avatar`, `multipart/form-data` with the field `file` -> `200` with the profile. Accepted: PNG, JPEG or WebP, at most 2 MB, 64-4096 pixels per side. The file's bytes are inspected; the declared content type must match them. The file is stored under a random server-generated name (never the uploaded name), outside the database, through the `IFileStorage` abstraction (local folder `FileStorage:RootPath`, default `App_Data/avatars` under the API's content root). Errors: `400` (`errors.File`), `401`.
 - `DELETE /avatar` -> `200` with the profile.
 - `POST /password` with `{ "currentPassword", "newPassword" }` -> `200` with a new `{ accessToken, tokenType, expiresAtUtc }`; every other session ends. Errors: `400` (`errors.CurrentPassword` or `errors.NewPassword`), `401`, `429`.
-- `POST /email` with `{ "newEmail", "currentPassword" }` -> `202`. A confirmation link goes to the new address; the sign-in email changes only when it is confirmed. Errors: `400`, `401`, `409` (email in use), `429`, `503` (the confirmation could not be queued; nothing changed, try again later).
+- `POST /email` with `{ "newEmail", "currentPassword" }` -> `202`. A confirmation link goes to the new address; the sign-in email changes only when it is confirmed. Errors: `400`, `401`, `409` (email in use), `429`, `503` (the confirmation could not be sent because email is turned off or the queue is full; nothing changed).
 
 ### GET /api/avatars/{fileName}
 
