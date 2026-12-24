@@ -3,11 +3,13 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using TaskManagement.Application.Constants;
 using TaskManagement.Application.DTOs.Common;
 using TaskManagement.Application.DTOs.Users;
+using TaskManagement.Application.Interfaces;
 using TaskManagement.Domain.Constants;
 
 namespace TaskManagement.UnitTests.Api.Integration;
@@ -77,7 +79,7 @@ public class UsersEndpointsTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task GetUsers_AdminToken_Returns200WithOnlyIdNameAndEmail()
+    public async Task GetUsers_AdminToken_Returns200WithOnlyIdNameEmailRoleAndAvatar()
     {
         var token = await _factory.LoginAsync(ApiFactory.AdminEmail, ApiFactory.AdminPassword);
 
@@ -90,7 +92,46 @@ public class UsersEndpointsTests : IClassFixture<ApiFactory>
         var items = body.GetProperty("items").EnumerateArray().ToList();
         items.Should().NotBeEmpty();
         items.Should().AllSatisfy(item =>
-            item.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("id", "name", "email"));
+            item.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("id", "name", "email", "role", "avatarUrl"));
+    }
+
+    [Fact]
+    public async Task GetUsers_RoleUser_ReturnsOnlyUserRoleAccounts()
+    {
+        var user = await _factory.CreateUserAsync("role-filter-user@example.com");
+        var token = await _factory.LoginAsync(ApiFactory.AdminEmail, ApiFactory.AdminPassword);
+
+        var page = await _factory.CreateClientWithToken(token)
+            .GetFromJsonAsync<PagedResult<UserSummaryDto>>($"{UsersUrl}?role={Roles.User}&pageSize=100");
+
+        page!.Items.Should().Contain(u => u.Id == user.Id)
+            .And.OnlyContain(u => u.Role == Roles.User)
+            .And.NotContain(u => u.Email == ApiFactory.AdminEmail);
+        page.TotalCount.Should().Be(page.Items.Count);
+    }
+
+    [Fact]
+    public async Task GetUsers_RoleAdmin_ReturnsOnlyAdmins()
+    {
+        var token = await _factory.LoginAsync(ApiFactory.AdminEmail, ApiFactory.AdminPassword);
+
+        var page = await _factory.CreateClientWithToken(token)
+            .GetFromJsonAsync<PagedResult<UserSummaryDto>>($"{UsersUrl}?role={Roles.Admin}&pageSize=100");
+
+        page!.Items.Should().ContainSingle().Which.Email.Should().Be(ApiFactory.AdminEmail);
+    }
+
+    [Fact]
+    public async Task GetUsers_UnknownRole_Returns400WithRoleError()
+    {
+        var token = await _factory.LoginAsync(ApiFactory.AdminEmail, ApiFactory.AdminPassword);
+
+        var response = await _factory.CreateClientWithToken(token).GetAsync($"{UsersUrl}?role=Owner");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("errors").GetProperty(nameof(UserQuery.Role))[0].GetString()
+            .Should().Be(ErrorMessages.InvalidRole);
     }
 
     [Fact]
@@ -161,6 +202,29 @@ public class UsersEndpointsTests : IClassFixture<ApiFactory>
         var response = await _factory.CreateClientWithToken(forged).GetAsync(UsersUrl);
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    // A role change renews the security stamp, so a token issued before it stops working at once.
+
+    [Fact]
+    public async Task GetUsers_AdminTokenIssuedBeforeDemotion_Returns401()
+    {
+        var user = await _factory.CreateUserAsync("session-demoted@example.com");
+        await UseIdentityAsync(identity => identity.ChangeRoleAsync(user.Id, Roles.Admin, CancellationToken.None));
+        var adminToken = await _factory.LoginAsync("session-demoted@example.com", ApiFactory.UserPassword);
+        (await _factory.CreateClientWithToken(adminToken).GetAsync(UsersUrl)).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+
+        await UseIdentityAsync(identity => identity.ChangeRoleAsync(user.Id, Roles.User, CancellationToken.None));
+        var response = await _factory.CreateClientWithToken(adminToken).GetAsync(UsersUrl);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    private async Task UseIdentityAsync(Func<IIdentityService, Task> action)
+    {
+        using var scope = _factory.Services.CreateScope();
+        await action(scope.ServiceProvider.GetRequiredService<IIdentityService>());
     }
 
     private static string CreateToken(string signingKey, string role, DateTime expires) =>

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
@@ -16,6 +17,7 @@ namespace TaskManagement.UnitTests.Common;
 internal sealed class IdentityTestHost : IAsyncDisposable
 {
     public const string SigningKey = "test-signing-key-that-is-at-least-32-bytes-long!";
+    public const string FrontendBaseUrl = "https://frontend.example.test";
 
     private readonly SqliteConnection _connection;
     private readonly ServiceProvider _provider;
@@ -26,8 +28,15 @@ internal sealed class IdentityTestHost : IAsyncDisposable
 
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["AccountEmails:FrontendBaseUrl"] = FrontendBaseUrl,
+                ["FileStorage:RootPath"] = Path.Combine(Path.GetTempPath(), "taskmanagement-tests", "avatars"),
+            })
+            .Build());
         services.AddInfrastructure();
+        services.AddDataProtection().UseEphemeralDataProtectionProvider();
         services.AddSingleton(Options.Create(new JwtOptions
         {
             Issuer = "test-issuer",

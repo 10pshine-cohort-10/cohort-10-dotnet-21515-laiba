@@ -3,7 +3,6 @@ using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using TaskManagement.Application.Constants;
 using TaskManagement.Application.DTOs.Auth;
-using TaskManagement.Application.DTOs.Users;
 using TaskManagement.Application.Interfaces;
 
 namespace TaskManagement.Infrastructure.Identity;
@@ -25,7 +24,7 @@ public sealed class JwtTokenService : ITokenService
         _timeProvider = timeProvider;
     }
 
-    public LoginResponse CreateAccessToken(UserDto user)
+    public LoginResponse CreateAccessToken(AuthenticatedUser user)
     {
         ArgumentNullException.ThrowIfNull(user);
 
@@ -41,10 +40,11 @@ public sealed class JwtTokenService : ITokenService
             Expires = expiresAt,
             Claims = new Dictionary<string, object>
             {
-                [AppClaimTypes.UserId] = user.Id.ToString(),
-                [AppClaimTypes.Email] = user.Email,
-                [AppClaimTypes.Role] = user.Role,
+                [AppClaimTypes.UserId] = user.User.Id.ToString(),
+                [AppClaimTypes.Email] = user.User.Email,
+                [AppClaimTypes.Role] = user.User.Role,
                 [AppClaimTypes.TokenId] = Guid.NewGuid().ToString(),
+                [AppClaimTypes.SessionStamp] = user.SessionStamp,
             },
             SigningCredentials = new SigningCredentials(_options.CreateSigningKey(), SecurityAlgorithms.HmacSha256),
         };
