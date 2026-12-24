@@ -45,6 +45,8 @@
 - Public registration always assigns the `User` role; `RegisterRequest` has no role field. The Admin account is seeded from user-secrets using create-only behavior: an existing account is never overwritten or auto-promoted, and changing `AdminSeed:Password` does not reset an existing Admin account.
 - Login is rate limited per client IP address with ASP.NET Core's built-in limiter (default 10 attempts per 60 seconds, configurable under `LoginRateLimit`); excess attempts get `429`. IPv6 addresses within the same /64 share one allowance, so exhausting it can cause other addresses in that network to receive `429`.
 - Registration has its own, separate limit per client IP address (default 10 attempts per 10 minutes, configurable under `RegisterRateLimit`). IPv6 addresses within the same /64 share one allowance, so exhausting it can cause other addresses in that network to receive `429`.
+- Forgot password, reset password, email change confirmation, password change and email change requests share a third, separate limit per client IP address (default 10 attempts per 15 minutes, configurable under `AccountSecurityRateLimit:PermitLimit` and `AccountSecurityRateLimit:WindowSeconds`). Like the other limits it is validated at startup, so a missing or invalid value stops the API from starting.
+- Access tokens carry a session stamp (`sst`) derived from the account's security stamp, and every request checks it against the database, so a password change, password reset or email change ends earlier sessions at once. **Operational limitation**: API versions without this check accept any correctly signed, unexpired token. While such a version is serving traffic (a rolling deployment or a rollback), a revoked token keeps working there until it expires (at most `Jwt:AccessTokenLifetimeMinutes`). Do not run old and new versions side by side; if a rollback is needed, also rotate `Jwt:SigningKey` so tokens issued before the rollback stop working everywhere. Tokens issued by an older version have no session stamp and are rejected by this one, so users sign in again after the upgrade.
 - Account lockout is intentionally not enabled: it would let anyone lock the Admin out by sending wrong passwords. The trade-off is that guesses spread over many IP addresses are not stopped.
 - A login with an unknown email verifies the password against a dummy hash, so the response time does not reveal whether the email is registered.
 - The limiter uses the connection's address and ignores `X-Forwarded-For`, which clients can forge. Behind a reverse proxy all clients would share one limit, so such a deployment must configure forwarded headers with the proxy as the only trusted source. Counters are kept in memory, per instance.
@@ -60,3 +62,17 @@
 **Context**: NuGet audit reported DoS advisories (GHSA-47j5-f64q-w7xc, GHSA-fq9x-gv3c-8fxr, GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89) in the 10.0.15 Microsoft packages, the transitive `Microsoft.Bcl.Cryptography` 10.0.2, and `System.Text.Json` 11.0.0 pulled in by `Serilog.AspNetCore` 11.0.0. With `TreatWarningsAsErrors` these break restore.
 
 **Decision**: Move all Microsoft packages to 10.0.16, pin `Microsoft.Bcl.Cryptography` 10.0.16 in Infrastructure, and use `Serilog.AspNetCore` 10.0.0 (matches net10, avoids the 11.x `Microsoft.Extensions` packages).
+
+## ADR-006: Task ownership and visibility
+
+**Status**: Accepted
+
+**Decision**:
+- Admins create, edit, reassign, unassign and delete tasks; the assigned User can only view their tasks and change the status.
+- Visibility is enforced in two layers: `TaskService` passes a scope (`RequestingUser.TaskScope` - the caller's id for a User, `null` for an Admin) to `TaskRepository`, which applies it inside every task query (`WHERE AssignedToUserId = @userId`). Controllers only translate the validated token into a `RequestingUser`. Admin-only service methods also check the role themselves (`ForbiddenException` -> 403) in addition to the `AdminOnly` policy.
+- A User requesting a task that is not assigned to them gets `404`, not `403`, so the API does not reveal which task ids exist.
+- Only users in the `User` role (and not `Admin`) can be assigned. The assignee's roles are only re-checked when the assignee changes.
+- The past-due-date rule lives in `TaskService` (not the validator) because on update it depends on the stored due date: an overdue task stays editable while its date is unchanged.
+- Enums are stored and serialized by name. Enum values start at 1 so a missing value (0) fails validation instead of silently defaulting.
+- Categories are seeded reference data with fixed ids; no category management API in this phase.
+- No optimistic concurrency: last save wins.

@@ -80,7 +80,7 @@ public class AuthServiceTests
     [Fact]
     public async Task LoginAsync_ValidCredentials_ReturnsAccessToken()
     {
-        var user = new UserDto(Guid.NewGuid(), "Jane", "jane@example.com", Roles.User);
+        var user = new AuthenticatedUser(new UserDto(Guid.NewGuid(), "Jane", "jane@example.com", Roles.User), "stamp");
         var token = new LoginResponse("token", "Bearer", DateTime.UtcNow.AddHours(1));
         _identityService
             .Setup(s => s.ValidateCredentialsAsync("jane@example.com", ValidPassword, It.IsAny<CancellationToken>()))
@@ -97,12 +97,12 @@ public class AuthServiceTests
     {
         _identityService
             .Setup(s => s.ValidateCredentialsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((UserDto?)null);
+            .ReturnsAsync((AuthenticatedUser?)null);
 
         var act = () => _sut.LoginAsync(new LoginRequest("jane@example.com", "Wrong!Pass1"), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidCredentialsException>().WithMessage(ErrorMessages.InvalidCredentials);
-        _tokenService.Verify(t => t.CreateAccessToken(It.IsAny<UserDto>()), Times.Never);
+        _tokenService.Verify(t => t.CreateAccessToken(It.IsAny<AuthenticatedUser>()), Times.Never);
     }
 
     [Fact]

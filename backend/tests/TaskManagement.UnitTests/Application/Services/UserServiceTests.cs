@@ -7,6 +7,7 @@ using TaskManagement.Application.Exceptions;
 using TaskManagement.Application.Interfaces;
 using TaskManagement.Application.Services;
 using TaskManagement.Application.Validators;
+using TaskManagement.Domain.Constants;
 
 namespace TaskManagement.UnitTests.Application.Services;
 
@@ -17,7 +18,7 @@ public class UserServiceTests
 
     public UserServiceTests()
     {
-        _sut = new UserService(_identityService.Object, new PaginationQueryValidator());
+        _sut = new UserService(_identityService.Object, new UserQueryValidator());
     }
 
     [Fact]
@@ -35,11 +36,32 @@ public class UserServiceTests
     [Fact]
     public async Task GetUsersAsync_PageSizeAboveMaximum_ThrowsValidationException()
     {
-        var query = new PaginationQuery { PageSize = PaginationQuery.MaxPageSize + 1 };
+        var query = new UserQuery { PageSize = PaginationQuery.MaxPageSize + 1 };
 
         var act = () => _sut.GetUsersAsync(query, CancellationToken.None);
 
         await act.Should().ThrowAsync<ValidationException>();
         _identityService.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task GetUsersAsync_UnknownRole_ThrowsValidationException()
+    {
+        var query = new UserQuery { Role = "Owner" };
+
+        var act = () => _sut.GetUsersAsync(query, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ValidationException>();
+        _identityService.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task GetUsersAsync_RoleFilter_PassesPagingAndRoleToIdentityService()
+    {
+        var query = new UserQuery { Page = 2, PageSize = 10, Role = Roles.User };
+
+        await _sut.GetUsersAsync(query, CancellationToken.None);
+
+        _identityService.Verify(s => s.GetUsersAsync(2, 10, Roles.User, It.IsAny<CancellationToken>()), Times.Once);
     }
 }

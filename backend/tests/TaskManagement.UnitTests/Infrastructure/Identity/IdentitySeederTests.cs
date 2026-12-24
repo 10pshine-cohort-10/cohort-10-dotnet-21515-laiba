@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
 using TaskManagement.Application.DTOs.Auth;
-using TaskManagement.Application.DTOs.Users;
 using TaskManagement.Application.Interfaces;
 using TaskManagement.Application.Validators;
 using TaskManagement.Domain.Constants;
@@ -98,7 +97,7 @@ public class IdentitySeederTests : IAsyncLifetime
         new LoginRequestValidator().Validate(new LoginRequest(AdminEmail, password)).IsValid.Should().BeTrue();
         var admin = await _host.Get<IIdentityService>()
             .ValidateCredentialsAsync(AdminEmail, password, CancellationToken.None);
-        admin.Should().BeOfType<UserDto>().Which.Role.Should().Be(Roles.Admin);
+        admin.Should().BeOfType<AuthenticatedUser>().Which.User.Role.Should().Be(Roles.Admin);
     }
 
     [Fact]
