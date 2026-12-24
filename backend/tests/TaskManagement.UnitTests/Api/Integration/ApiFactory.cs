@@ -1,12 +1,14 @@
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using TaskManagement.Application.DTOs.Auth;
 using TaskManagement.Application.DTOs.Users;
@@ -36,6 +38,14 @@ public class ApiFactory : WebApplicationFactory<Program>
     protected virtual int LoginPermitLimit => 10_000;
 
     protected virtual int RegisterPermitLimit => 10_000;
+
+    protected virtual int AccountSecurityPermitLimit => 10_000;
+
+    /// <summary>Emails the API sent; the dispatcher delivers them here instead of to an SMTP server.</summary>
+    public RecordingEmailSender Emails { get; } = new();
+
+    public string AvatarRoot { get; } =
+        Path.Combine(Path.GetTempPath(), "taskmanagement-tests", "avatars", Guid.NewGuid().ToString("N"));
 
     public const string FrontendOrigin = "https://frontend.example.test";
 
@@ -99,6 +109,10 @@ public class ApiFactory : WebApplicationFactory<Program>
                 ["AdminSeed:Password"] = AdminPassword,
                 ["LoginRateLimit:PermitLimit"] = LoginPermitLimit.ToString(CultureInfo.InvariantCulture),
                 ["RegisterRateLimit:PermitLimit"] = RegisterPermitLimit.ToString(CultureInfo.InvariantCulture),
+                ["AccountSecurityRateLimit:PermitLimit"] =
+                    AccountSecurityPermitLimit.ToString(CultureInfo.InvariantCulture),
+                ["AccountEmails:FrontendBaseUrl"] = FrontendOrigin,
+                ["FileStorage:RootPath"] = AvatarRoot,
                 ["Cors:AllowedOrigins:0"] = AllowedCorsOrigin,
                 ["Serilog:WriteTo:1:Args:configure:0:Args:path"] =
                     Path.Combine(Path.GetTempPath(), "taskmanagement-tests", "log-.txt"),
@@ -107,6 +121,9 @@ public class ApiFactory : WebApplicationFactory<Program>
         builder.ConfigureTestServices(services =>
         {
             SqliteDatabase.ReplaceDbContext(services, _connection);
+            services.AddDataProtection().UseEphemeralDataProtectionProvider();
+            services.RemoveAll<IEmailSender>();
+            services.AddSingleton<IEmailSender>(Emails);
             ConfigureTestServices(services);
         });
     }
@@ -122,6 +139,10 @@ public class ApiFactory : WebApplicationFactory<Program>
         if (disposing)
         {
             _connection.Dispose();
+            if (Directory.Exists(AvatarRoot))
+            {
+                Directory.Delete(AvatarRoot, recursive: true);
+            }
         }
     }
 }

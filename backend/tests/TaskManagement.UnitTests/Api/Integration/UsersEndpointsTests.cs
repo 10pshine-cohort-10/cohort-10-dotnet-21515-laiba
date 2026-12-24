@@ -77,7 +77,7 @@ public class UsersEndpointsTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task GetUsers_AdminToken_Returns200WithOnlyIdNameEmailAndRole()
+    public async Task GetUsers_AdminToken_Returns200WithOnlyIdNameEmailRoleAndAvatar()
     {
         var token = await _factory.LoginAsync(ApiFactory.AdminEmail, ApiFactory.AdminPassword);
 
@@ -90,7 +90,7 @@ public class UsersEndpointsTests : IClassFixture<ApiFactory>
         var items = body.GetProperty("items").EnumerateArray().ToList();
         items.Should().NotBeEmpty();
         items.Should().AllSatisfy(item =>
-            item.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("id", "name", "email", "role"));
+            item.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("id", "name", "email", "role", "avatarUrl"));
     }
 
     [Fact]
