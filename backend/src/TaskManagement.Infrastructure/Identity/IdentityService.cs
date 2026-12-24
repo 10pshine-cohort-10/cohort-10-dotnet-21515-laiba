@@ -146,21 +146,56 @@ public sealed class IdentityService : IIdentityService
             .SingleOrDefaultAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<string>?> GetUserRolesAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        if (!await _context.Users.AsNoTracking().AnyAsync(u => u.Id == userId, cancellationToken))
+        {
+            return null;
+        }
+
+        return await _context.UserRoles
+            .AsNoTracking()
+            .Where(ur => ur.UserId == userId)
+            .Join(_context.Roles, ur => ur.RoleId, r => r.Id, (_, r) => r.Name!)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<PagedResult<UserSummaryDto>> GetUsersAsync(
         int page,
         int pageSize,
+        string? role,
         CancellationToken cancellationToken)
     {
-        var totalCount = await _context.Users.CountAsync(cancellationToken);
-
-        var items = await _context.Users
+        // Same rule as GetUserByIdAsync: a user is an Admin if they have the Admin role, otherwise a User.
+        var users = _context.Users
             .AsNoTracking()
-            .OrderBy(u => u.Name)
-            .ThenBy(u => u.Email)
-            .ThenBy(u => u.Id)
+            .Select(u => new
+            {
+                User = u,
+                IsAdmin = _context.UserRoles.Any(ur =>
+                    ur.UserId == u.Id
+                    && _context.Roles.Any(r => r.Id == ur.RoleId && r.Name == Roles.Admin)),
+            });
+
+        if (role is not null)
+        {
+            var admins = role == Roles.Admin;
+            users = users.Where(u => u.IsAdmin == admins);
+        }
+
+        var totalCount = await users.CountAsync(cancellationToken);
+
+        var items = await users
+            .OrderBy(u => u.User.Name)
+            .ThenBy(u => u.User.Email)
+            .ThenBy(u => u.User.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(u => new UserSummaryDto(u.Id, u.Name, u.Email ?? string.Empty))
+            .Select(u => new UserSummaryDto(
+                u.User.Id,
+                u.User.Name,
+                u.User.Email ?? string.Empty,
+                u.IsAdmin ? Roles.Admin : Roles.User))
             .ToListAsync(cancellationToken);
 
         return new PagedResult<UserSummaryDto>(items, page, pageSize, totalCount);
