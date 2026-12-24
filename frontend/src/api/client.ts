@@ -40,9 +40,11 @@ apiClient.interceptors.response.use(
     const isAuthEndpoint = error.config?.url?.startsWith(AUTH_ENDPOINT_PREFIX) ?? false
     if (error.response?.status === 401 && !isAuthEndpoint) {
       // Only a rejection of this tab's current session ends it. A request sent before the user signed in
-      // again in this tab (with the previous token, or none) must not sign the new session out.
+      // again in this tab (with the previous token, or none) must not sign the new session out, and a request
+      // sent while signed out has no session to end.
       const sentAuthorization = error.config?.headers?.Authorization ?? undefined
-      if (sentAuthorization === bearer(getStoredToken()?.accessToken)) {
+      const currentAuthorization = bearer(getStoredToken()?.accessToken)
+      if (currentAuthorization !== undefined && sentAuthorization === currentAuthorization) {
         clearStoredToken()
         unauthorizedHandler?.()
       }

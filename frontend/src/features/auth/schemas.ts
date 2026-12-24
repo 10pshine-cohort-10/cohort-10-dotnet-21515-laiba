@@ -6,25 +6,34 @@ export const EMAIL_MAX_LENGTH = 256
 export const PASSWORD_MIN_LENGTH = 8
 export const PASSWORD_MAX_LENGTH = 128
 
+/**
+ * The emails the backend accepts: exactly one "@", neither first nor last (FluentValidation's EmailAddress and
+ * Identity's own email check), using only the characters Identity allows in a username, because the email is
+ * also the username: ASCII letters, digits and the symbols listed below. So `uma!tag@example.com` is valid.
+ */
+const EMAIL_PATTERN = /^[A-Za-z0-9._+!#$%&'*/=?^`{|}~-]+@[A-Za-z0-9._+!#$%&'*/=?^`{|}~-]+$/
+
 export const emailSchema = z
   .string()
   .trim()
   .min(1, 'Email is required.')
   .max(EMAIL_MAX_LENGTH, `Email must be at most ${EMAIL_MAX_LENGTH} characters.`)
-  .pipe(z.email('Enter a valid email address.'))
+  // Checked only once the value is present and short enough, so an empty field shows one message.
+  .pipe(z.string().regex(EMAIL_PATTERN, 'Enter a valid email address.'))
 
 /**
- * A new password as the backend's Identity policy requires it. Identity's character classes (char.IsLower,
- * IsUpper, IsDigit, IsLetterOrDigit) accept any language's letters and digits, not only A-Z and 0-9.
+ * A new password as the backend's Identity policy requires it. Identity's PasswordValidator checks ASCII only:
+ * a lowercase letter is a-z, an uppercase letter A-Z, a digit 0-9, and a symbol is anything else, so a letter
+ * such as é or Ü counts as a symbol, not as a letter.
  */
 export const newPasswordSchema = z
   .string()
   .min(PASSWORD_MIN_LENGTH, `Password must be at least ${PASSWORD_MIN_LENGTH} characters.`)
   .max(PASSWORD_MAX_LENGTH, `Password must be at most ${PASSWORD_MAX_LENGTH} characters.`)
-  .regex(/\p{Ll}/u, 'Password must contain a lowercase letter.')
-  .regex(/\p{Lu}/u, 'Password must contain an uppercase letter.')
-  .regex(/\p{Nd}/u, 'Password must contain a digit.')
-  .regex(/[^\p{L}\p{Nd}]/u, 'Password must contain a symbol.')
+  .regex(/[a-z]/, 'Password must contain a lowercase letter.')
+  .regex(/[A-Z]/, 'Password must contain an uppercase letter.')
+  .regex(/[0-9]/, 'Password must contain a digit.')
+  .regex(/[^a-zA-Z0-9]/, 'Password must contain a symbol.')
 
 export const loginSchema = z.object({
   email: emailSchema,

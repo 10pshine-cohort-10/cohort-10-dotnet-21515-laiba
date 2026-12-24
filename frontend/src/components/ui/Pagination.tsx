@@ -21,14 +21,24 @@ export function Pagination({
   disabled = false,
   itemLabel = 'items',
 }: PaginationProps) {
-  const first = totalCount === 0 ? 0 : (page - 1) * pageSize + 1
+  const start = (page - 1) * pageSize + 1
+  // A page past the last one (for example, after the final item of the last page was deleted) shows no rows.
+  const hasRows = totalCount > 0 && start <= totalCount
   const last = Math.min(page * pageSize, totalCount)
 
   return (
     <nav aria-label="Pagination" className="flex flex-wrap items-center justify-between gap-4">
       <p className="text-sm text-text-muted">
-        Showing <span className="font-medium text-text">{first}</span>–
-        <span className="font-medium text-text">{last}</span> of{' '}
+        {hasRows ? (
+          <>
+            Showing <span className="font-medium text-text">{start}</span>–
+            <span className="font-medium text-text">{last}</span> of{' '}
+          </>
+        ) : (
+          <>
+            Showing <span className="font-medium text-text">0</span> of{' '}
+          </>
+        )}
         <span className="font-medium text-text">{totalCount}</span> {itemLabel}
       </p>
       <div className="flex items-center gap-2">

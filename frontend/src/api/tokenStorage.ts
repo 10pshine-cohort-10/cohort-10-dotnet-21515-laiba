@@ -60,6 +60,38 @@ function openSessionArea(): SessionArea {
 
 let area = openSessionArea()
 
+/**
+ * Stops using a storage area that has started failing, for an empty one in this tab's memory. Before that it
+ * tries to overwrite the stored session with an unreadable value, so a reload cannot pick the old token up again.
+ */
+function abandonArea(): void {
+  try {
+    area.write('')
+  } catch {
+    // The storage refuses every change; it is no longer used either way.
+  }
+  area = memoryArea()
+}
+
+/** The stored value, or `null` (and an empty memory area from now on) when the storage fails to read. */
+function readArea(): string | null {
+  try {
+    return area.read()
+  } catch {
+    abandonArea()
+    return null
+  }
+}
+
+/** Removes the stored value; when the storage fails to, the old value is still never read again. */
+function removeFromArea(): void {
+  try {
+    area.remove()
+  } catch {
+    abandonArea()
+  }
+}
+
 function parseSession(raw: string | null): StoredSession | null {
   if (raw === null) {
     return null
@@ -91,7 +123,7 @@ function toUsableToken(session: StoredSession | null, now: number): StoredToken 
 
 /** This tab's token, or `null` when it has none or it is malformed or expired. */
 export function getStoredToken(now: number = Date.now()): StoredToken | null {
-  return toUsableToken(parseSession(area.read()), now)
+  return toUsableToken(parseSession(readArea()), now)
 }
 
 /** Keeps the token and its expiry together, as one value, for this tab only. */
@@ -102,24 +134,20 @@ export function storeToken(accessToken: string, expiresAtUtc: string): void {
     area.write(value)
   } catch {
     // sessionStorage refused the write (for example, it is full): keep this tab's session in its memory instead.
-    try {
-      area.remove()
-    } catch {
-      // Nothing more can be done with a storage that refuses changes; it is no longer used.
-    }
+    removeFromArea()
     area = memoryArea(value)
   }
 }
 
-/** Forgets this tab's session. Other tabs keep theirs. */
+/** Forgets this tab's session. Other tabs keep theirs. Never throws, so signing out always completes. */
 export function clearStoredToken(): void {
-  area.remove()
+  removeFromArea()
 }
 
 /**
  * Runs once when the tab starts. Deletes the session that earlier versions shared between all tabs, without
  * adopting it (that would sign every new tab in as that user), and drops this tab's session if it can no
- * longer be used.
+ * longer be used. Never throws.
  */
 export function tidyStoredSession(now: number = Date.now()): void {
   try {
@@ -130,9 +158,9 @@ export function tidyStoredSession(now: number = Date.now()): void {
     // localStorage is unavailable, so nothing can have been stored there.
   }
 
-  const raw = area.read()
+  const raw = readArea()
   if (raw !== null && toUsableToken(parseSession(raw), now) === null) {
-    area.remove()
+    removeFromArea()
   }
 }
 

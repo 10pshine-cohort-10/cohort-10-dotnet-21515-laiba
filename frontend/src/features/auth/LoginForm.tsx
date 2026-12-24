@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { LogIn } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useForm } from 'react-hook-form'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
@@ -26,8 +26,10 @@ export function LoginForm({ onSubmit }: LoginFormProps) {
     defaultValues: { email: '', password: '' },
   })
 
-  const submit = handleSubmit(async (values) => {
-    setFormErrors([])
+  // Editing a field clears a message about the last attempt, which may no longer apply.
+  const clearFormErrors = () => setFormErrors((current) => (current.length === 0 ? current : []))
+
+  const submitValid = handleSubmit(async (values) => {
     try {
       await onSubmit(values)
     } catch (error) {
@@ -35,6 +37,12 @@ export function LoginForm({ onSubmit }: LoginFormProps) {
       setFormErrors(applyServerErrors(error, setError, FIELDS))
     }
   })
+
+  // A new attempt clears the last attempt's message, also when the form then fails validation.
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    clearFormErrors()
+    return submitValid(event)
+  }
 
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-4">
@@ -45,7 +53,8 @@ export function LoginForm({ onSubmit }: LoginFormProps) {
         type="email"
         autoComplete="email"
         error={errors.email?.message}
-        {...register('email')}
+        required
+        {...register('email', { onChange: clearFormErrors })}
       />
       <Input
         id="login-password"
@@ -53,7 +62,8 @@ export function LoginForm({ onSubmit }: LoginFormProps) {
         type="password"
         autoComplete="current-password"
         error={errors.password?.message}
-        {...register('password')}
+        required
+        {...register('password', { onChange: clearFormErrors })}
       />
       <Button
         type="submit"

@@ -171,7 +171,66 @@ describe('tokenStorage when the browser refuses sessionStorage', () => {
     expect(backing.has(SESSION_KEY)).toBe(false)
     expect(localStorage.length).toBe(0)
   })
+
+  it('treats the session as gone, and switches to empty memory, when reads start failing later', async () => {
+    const { storage, backing, fail } = storageThatFailsLater()
+    const tab = await loadInTab(storage)
+    tab.storeToken('token-1', LATER)
+    fail.getItem = true
+
+    expect(tab.getStoredToken(NOW)).toBeNull()
+    expect(() => tab.tidyStoredSession(NOW)).not.toThrow()
+
+    fail.getItem = false
+    expect(tab.getStoredToken(NOW)).toBeNull()
+    // The storage is no longer used: a new session stays in memory.
+    tab.storeToken('token-2', LATER)
+    expect(tab.getStoredToken(NOW)?.accessToken).toBe('token-2')
+    expect(backing.get(SESSION_KEY)).not.toContain('token-2')
+  })
+
+  it('never reads the old token again when removing it starts failing later', async () => {
+    const { storage, backing, fail } = storageThatFailsLater()
+    const tab = await loadInTab(storage)
+    tab.storeToken('token-1', LATER)
+    fail.removeItem = true
+
+    expect(() => tab.clearStoredToken()).not.toThrow()
+
+    expect(tab.getStoredToken(NOW)).toBeNull()
+    // The value left behind is overwritten, so a reload cannot sign back in with it either.
+    expect(backing.get(SESSION_KEY)).not.toContain('token-1')
+  })
+
+  it('never throws from clearStoredToken or tidyStoredSession when the storage refuses every change', async () => {
+    const { storage, fail } = storageThatFailsLater()
+    const tab = await loadInTab(storage)
+    tab.storeToken('token-1', EARLIER)
+    fail.getItem = false
+    fail.removeItem = true
+    fail.setItem = true
+
+    expect(() => tab.tidyStoredSession(NOW)).not.toThrow()
+    expect(() => tab.clearStoredToken()).not.toThrow()
+    expect(tab.getStoredToken(NOW)).toBeNull()
+  })
 })
+
+/** A working sessionStorage whose methods can be made to throw after the tab has started. */
+function storageThatFailsLater() {
+  const fail = { getItem: false, removeItem: false, setItem: false }
+  const backing = new Map<string, string>()
+  const refuse = (name: string) => {
+    throw new DOMException(`${name} failed.`, 'SecurityError')
+  }
+  const storage: Storage = {
+    ...refusingStorage(),
+    getItem: (key) => (fail.getItem ? refuse('getItem') : (backing.get(key) ?? null)),
+    removeItem: (key) => (fail.removeItem ? refuse('removeItem') : void backing.delete(key)),
+    setItem: (key, value) => (fail.setItem ? refuse('setItem') : void backing.set(key, value)),
+  }
+  return { storage, backing, fail }
+}
 
 describe('delayUntil', () => {
   it('is never negative', () => {

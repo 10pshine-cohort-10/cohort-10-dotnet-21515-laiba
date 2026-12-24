@@ -10,7 +10,7 @@ import { useState } from 'react'
 import { apiClient } from '../../api/client'
 import { getStoredToken, storeToken } from '../../api/tokenStorage'
 import { useAuth } from '../../hooks/useAuth'
-import { normalUser } from '../../test/renderWithProviders'
+import { adminUser, normalUser } from '../../test/renderWithProviders'
 import type { User } from '../../types/user'
 import { AuthProvider } from './AuthProvider'
 
@@ -56,6 +56,29 @@ function fail(
 
 function profile(user: User): Handler {
   return () => user
+}
+
+/** A promise the test settles when it chooses, to hold a request in flight. */
+function gate() {
+  let open = () => {}
+  const opened = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  return { opened, open }
+}
+
+/** The profile of whichever account the request's token belongs to. */
+function profilesByToken(users: Record<string, User>): Handler {
+  return (config) => {
+    const token = String(config.headers.Authorization).replace('Bearer ', '')
+    const user = users[token]
+    return user ?? fail(config, 401)
+  }
+}
+
+/** Lets every pending request and state update finish. */
+async function settle() {
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
 }
 
 /** Shows the auth state and offers its actions, the way the app's pages use them. */
@@ -298,6 +321,154 @@ describe('AuthProvider', () => {
     expect(screen.getByText('expired: false')).toBeInTheDocument()
     expect(queryClient.getQueryData(['tasks', 'list'])).toBeUndefined()
     expect(storedToken()).toBeNull()
+  })
+
+  it('a sign-in still running when the user signs out never signs the tab back in', async () => {
+    const loginAnswer = gate()
+    const profileRequests = vi.fn()
+    serve({
+      'POST /api/auth/login': async () => {
+        await loginAnswer.opened
+        return loginResponse('token-1')()
+      },
+      'GET /api/users/me': (config) => {
+        profileRequests()
+        return profile(normalUser)(config)
+      },
+    })
+    renderProvider()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    loginAnswer.open()
+    await settle()
+
+    expect(screen.getByText('status: anonymous')).toBeInTheDocument()
+    expect(screen.getByText('signed out: true')).toBeInTheDocument()
+    expect(profileRequests).not.toHaveBeenCalled()
+    expect(storedToken()).toBeNull()
+  })
+
+  it('an earlier sign-in that answers late never replaces a newer one', async () => {
+    const firstAnswer = gate()
+    let attempts = 0
+    serve({
+      'POST /api/auth/login': async () => {
+        attempts += 1
+        if (attempts === 1) {
+          await firstAnswer.opened
+          return loginResponse('token-a')()
+        }
+        return loginResponse('token-b')()
+      },
+      'GET /api/users/me': profilesByToken({ 'token-a': normalUser, 'token-b': adminUser }),
+    })
+    renderProvider()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByText('user: Ada Admin')).toBeInTheDocument()
+
+    firstAnswer.open()
+    await settle()
+
+    expect(screen.getByText('user: Ada Admin')).toBeInTheDocument()
+    expect(storedToken()).toBe('token-b')
+  })
+
+  it('a registration still running when the user signs out does not sign in afterwards', async () => {
+    const registered = gate()
+    const loginRequests = vi.fn()
+    serve({
+      'POST /api/auth/register': async () => {
+        await registered.opened
+        return normalUser
+      },
+      'POST /api/auth/login': () => {
+        loginRequests()
+        return loginResponse('token-1')()
+      },
+      'GET /api/users/me': profile(normalUser),
+    })
+    renderProvider()
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    registered.open()
+    await settle()
+
+    expect(loginRequests).not.toHaveBeenCalled()
+    expect(screen.getByText('status: anonymous')).toBeInTheDocument()
+    expect(storedToken()).toBeNull()
+  })
+
+  it('a registration overtaken by a newer sign-in does not start its own sign-in', async () => {
+    const registered = gate()
+    const loginRequests = vi.fn()
+    serve({
+      'POST /api/auth/register': async () => {
+        await registered.opened
+        return normalUser
+      },
+      'POST /api/auth/login': () => {
+        loginRequests()
+        return loginResponse('token-b')()
+      },
+      'GET /api/users/me': profilesByToken({ 'token-b': adminUser }),
+    })
+    renderProvider()
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByText('user: Ada Admin')).toBeInTheDocument()
+
+    registered.open()
+    await settle()
+
+    expect(loginRequests).toHaveBeenCalledOnce()
+    expect(screen.getByText('user: Ada Admin')).toBeInTheDocument()
+    expect(storedToken()).toBe('token-b')
+  })
+
+  it("a late 404 for the previous account's profile does not end the account signed in since", async () => {
+    storeToken('token-a', FAR_FUTURE)
+    const previousProfile = gate()
+    serve({
+      'POST /api/auth/login': loginResponse('token-b'),
+      'GET /api/users/me': async (config) => {
+        if (config.headers.Authorization === 'Bearer token-a') {
+          await previousProfile.opened
+          return fail(config, 404)
+        }
+        return adminUser
+      },
+    })
+    renderProvider()
+    expect(screen.getByText('status: loading')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByText('user: Ada Admin')).toBeInTheDocument()
+
+    previousProfile.open()
+    await settle()
+
+    expect(screen.getByText('status: authenticated')).toBeInTheDocument()
+    expect(screen.getByText('expired: false')).toBeInTheDocument()
+    expect(storedToken()).toBe('token-b')
+  })
+
+  it("signing in as another account without signing out drops the previous account's cached data", async () => {
+    storeToken('token-a', FAR_FUTURE)
+    serve({
+      'POST /api/auth/login': loginResponse('token-b'),
+      'GET /api/users/me': profilesByToken({ 'token-a': normalUser, 'token-b': adminUser }),
+    })
+    const queryClient = renderProvider()
+    expect(await screen.findByText('user: Uma User')).toBeInTheDocument()
+    queryClient.setQueryData(['tasks', 'list'], { items: ['private to Uma'] })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+
+    expect(await screen.findByText('user: Ada Admin')).toBeInTheDocument()
+    expect(queryClient.getQueryData(['tasks', 'list'])).toBeUndefined()
+    expect(storedToken()).toBe('token-b')
   })
 
   it('says the account exists when registration succeeds but the automatic sign-in fails', async () => {

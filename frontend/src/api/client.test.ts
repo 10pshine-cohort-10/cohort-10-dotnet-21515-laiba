@@ -74,6 +74,15 @@ describe('apiClient', () => {
     expect(getStoredToken()?.accessToken).toBe('token-1')
   })
 
+  it('does not call the unauthorized handler for a 401 to a request sent while signed out', async () => {
+    sessionStorage.clear()
+
+    const request = apiClient.get('/api/tasks', { adapter: respondWith(401) })
+
+    await expect(request).rejects.toMatchObject({ status: 401 })
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
   it('does not end the session when login itself returns 401', async () => {
     const request = apiClient.post('/api/auth/login', {}, { adapter: respondWith(401) })
 

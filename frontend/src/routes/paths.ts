@@ -65,8 +65,10 @@ export function returnPath(state: unknown, fallback: string): string {
     'from' in state &&
     typeof state.from === 'string'
   ) {
-    // Only same-app paths: never an absolute or protocol-relative URL (browsers read "/\\" as "//").
+    // Only same-app paths: never an absolute or protocol-relative URL (browsers read "/\\" as "//"). Browsers
+    // also drop tabs and line breaks from a URL, so "/\t/evil.example" would become "//evil.example".
     if (
+      !/[\t\n\r]/.test(state.from) &&
       state.from.startsWith('/') &&
       !state.from.startsWith('//') &&
       !state.from.startsWith('/\\')

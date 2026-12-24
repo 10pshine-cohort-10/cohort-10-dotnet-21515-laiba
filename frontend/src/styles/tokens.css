@@ -10,13 +10,16 @@
   --color-border: #2a3052;
   --color-text: #e8eaf6;
   --color-text-muted: #9aa1c7;
-  --color-primary: #7c5cff;
+  --color-primary: #8e73ff;
   --color-accent: #ffb347;
   --color-success: #3ddba7;
   --color-warning: #ffd166;
   --color-danger: #ff6b6b;
-  /* Text on primary and danger fills; the same in both themes. */
-  --color-on-primary: #ffffff;
+  /* Text on primary and danger fills (primary and danger buttons). Dark text here, because neither white nor
+     dark text reaches 4.5:1 on a mid-tone violet. WCAG contrast of #0e1020 on primary #8e73ff: 5.43:1 (hover,
+     primary/90 over surface, surface-2 or bg: at least 4.61:1); on danger #ff6b6b: 6.80:1 (hover at least
+     5.68:1). The lighter primary also lifts primary text on surface from 3.95:1 to 4.94:1. */
+  --color-on-primary: #0e1020;
 
   /* Controls and badges use radius-sm, surfaces (cards, dialogs) radius-md. */
   --radius-sm: 8px;
@@ -46,6 +49,9 @@
   --color-success: #067647;
   --color-warning: #f59e0b;
   --color-danger: #c4320a;
+  /* White on primary #4f46e5: 6.29:1 (hover at least 5.16:1); on danger #c4320a: 5.52:1 (hover at least
+     4.76:1). */
+  --color-on-primary: #ffffff;
 
   --shadow-soft: 0 1px 2px rgba(16, 24, 40, 0.05);
   --shadow-overlay: 0 12px 32px rgba(16, 24, 40, 0.14);

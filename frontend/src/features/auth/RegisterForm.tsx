@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { UserPlus } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useForm } from 'react-hook-form'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
@@ -28,8 +28,10 @@ export function RegisterForm({ onSubmit }: RegisterFormProps) {
     defaultValues: { name: '', email: '', password: '', confirmPassword: '' },
   })
 
-  const submit = handleSubmit(async ({ name, email, password }) => {
-    setFormErrors([])
+  // Editing a field clears a message about the last attempt, which may no longer apply.
+  const clearFormErrors = () => setFormErrors((current) => (current.length === 0 ? current : []))
+
+  const submitValid = handleSubmit(async ({ name, email, password }) => {
     try {
       await onSubmit({ name, email, password })
     } catch (error) {
@@ -37,6 +39,12 @@ export function RegisterForm({ onSubmit }: RegisterFormProps) {
       setFormErrors(applyServerErrors(error, setError, FIELDS))
     }
   })
+
+  // A new attempt clears the last attempt's message, also when the form then fails validation.
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    clearFormErrors()
+    return submitValid(event)
+  }
 
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-4">
@@ -46,7 +54,8 @@ export function RegisterForm({ onSubmit }: RegisterFormProps) {
         label="Full name"
         autoComplete="name"
         error={errors.name?.message}
-        {...register('name')}
+        required
+        {...register('name', { onChange: clearFormErrors })}
       />
       <Input
         id="register-email"
@@ -54,7 +63,8 @@ export function RegisterForm({ onSubmit }: RegisterFormProps) {
         type="email"
         autoComplete="email"
         error={errors.email?.message}
-        {...register('email')}
+        required
+        {...register('email', { onChange: clearFormErrors })}
       />
       <Input
         id="register-password"
@@ -63,7 +73,8 @@ export function RegisterForm({ onSubmit }: RegisterFormProps) {
         autoComplete="new-password"
         hint={PASSWORD_HINT}
         error={errors.password?.message}
-        {...register('password')}
+        required
+        {...register('password', { onChange: clearFormErrors })}
       />
       <Input
         id="register-confirm-password"
@@ -71,7 +82,8 @@ export function RegisterForm({ onSubmit }: RegisterFormProps) {
         type="password"
         autoComplete="new-password"
         error={errors.confirmPassword?.message}
-        {...register('confirmPassword')}
+        required
+        {...register('confirmPassword', { onChange: clearFormErrors })}
       />
       <Button
         type="submit"

@@ -5,6 +5,15 @@ import { createPortal } from 'react-dom'
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+/** The usable `data-autofocus` element, else the panel; with none marked, the first focusable element. */
+function initialFocusTarget(panel: HTMLElement): HTMLElement {
+  const marked = panel.querySelector<HTMLElement>('[data-autofocus]')
+  if (marked) {
+    return marked.matches(FOCUSABLE) ? marked : panel
+  }
+  return panel.querySelector<HTMLElement>(FOCUSABLE) ?? panel
+}
+
 interface ModalProps {
   open: boolean
   title: string
@@ -16,8 +25,10 @@ interface ModalProps {
 }
 
 /**
- * A dialog that traps focus (starting on the element marked `data-autofocus`, if any), closes on Esc and
- * backdrop click, and returns focus to where it was opened.
+ * A dialog that traps focus, closes on Esc and backdrop click, returns focus to where it was opened and stops
+ * the page behind it from scrolling. Focus starts on the element marked `data-autofocus`; when that element is
+ * disabled, on the panel itself, so it never lands on a button the caller did not choose (such as a destructive
+ * one). Without a marked element it starts on the first focusable one, or on the panel.
  */
 export function Modal({ open, title, onClose, children, footer, dismissible = true }: ModalProps) {
   const titleId = useId()
@@ -30,11 +41,22 @@ export function Modal({ open, title, onClose, children, footer, dismissible = tr
     const previouslyFocused =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
     const panel = panelRef.current
-    const initial =
-      panel?.querySelector<HTMLElement>('[data-autofocus]') ??
-      panel?.querySelector<HTMLElement>(FOCUSABLE)
-    initial?.focus()
+    if (panel) {
+      initialFocusTarget(panel).focus()
+    }
     return () => previouslyFocused?.focus()
+  }, [open])
+
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+    const { body } = document
+    const previousOverflow = body.style.overflow
+    body.style.overflow = 'hidden'
+    return () => {
+      body.style.overflow = previousOverflow
+    }
   }, [open])
 
   if (!open) {
@@ -47,19 +69,26 @@ export function Modal({ open, title, onClose, children, footer, dismissible = tr
       onClose()
       return
     }
-    if (event.key !== 'Tab' || !panelRef.current) {
+    const panel = panelRef.current
+    if (event.key !== 'Tab' || !panel) {
       return
     }
-    const focusable = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE))
+    const focusable = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE))
     if (focusable.length === 0) {
+      // Nothing to move to: keep focus on the panel instead of letting it leave the dialog.
+      event.preventDefault()
+      panel.focus()
       return
     }
     const first = focusable[0]
     const last = focusable[focusable.length - 1]
-    if (event.shiftKey && document.activeElement === first) {
+    const active = document.activeElement
+    // On the panel itself (or anywhere outside the list), Tab moves into the dialog rather than out of it.
+    const onPanel = !(active instanceof HTMLElement) || !focusable.includes(active)
+    if (event.shiftKey && (active === first || onPanel)) {
       event.preventDefault()
       last.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
+    } else if (!event.shiftKey && (active === last || onPanel)) {
       event.preventDefault()
       first.focus()
     }
@@ -80,9 +109,12 @@ export function Modal({ open, title, onClose, children, footer, dismissible = tr
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative w-full max-w-md rounded-md border border-border bg-surface shadow-overlay"
+        tabIndex={-1}
+        // Never taller than the viewport: the body scrolls between a fixed heading and footer, and on very short
+        // screens (or zoomed in) the whole panel scrolls, so the heading and footer always stay reachable.
+        className="relative flex max-h-full w-full max-w-md flex-col overflow-y-auto rounded-md border border-border bg-surface shadow-overlay focus:outline-none"
       >
-        <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-6 py-4">
           <h2 id={titleId} className="font-heading text-lg font-semibold text-text">
             {title}
           </h2>
@@ -96,9 +128,11 @@ export function Modal({ open, title, onClose, children, footer, dismissible = tr
             <X aria-hidden="true" className="size-4" />
           </button>
         </div>
-        <div className="px-6 py-4 text-sm text-text-muted">{children}</div>
+        <div className="min-h-16 overflow-y-auto px-6 py-4 text-sm text-text-muted">{children}</div>
         {footer && (
-          <div className="flex justify-end gap-2 border-t border-border px-6 py-4">{footer}</div>
+          <div className="flex shrink-0 justify-end gap-2 border-t border-border px-6 py-4">
+            {footer}
+          </div>
         )}
       </div>
     </div>,
