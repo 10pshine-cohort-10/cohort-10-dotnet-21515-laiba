@@ -60,17 +60,55 @@ function openSessionArea(): SessionArea {
 
 let area = openSessionArea()
 
+// A storage area this tab stopped using while it may still hold a session the tab has since ended or replaced:
+// the storage refused both removing and overwriting it. Removing it is tried again whenever the token is used
+// and when the page is left, so it goes as soon as the storage works again in this tab.
+let staleArea: SessionArea | null = null
+
+let storageLostHandler: (() => void) | null = null
+
 /**
- * Stops using a storage area that has started failing, for an empty one in this tab's memory. Before that it
- * tries to overwrite the stored session with an unreadable value, so a reload cannot pick the old token up again.
+ * Registers what to do when this tab's storage stops being readable. The session can no longer be read, so
+ * requests would go out without a token: its owner should end the session.
+ */
+export function setStorageLostHandler(handler: (() => void) | null): void {
+  storageLostHandler = handler
+}
+
+function retryStaleCleanup(): void {
+  if (staleArea === null) {
+    return
+  }
+  try {
+    staleArea.remove()
+  } catch {
+    // Still refused; tried again on the next use and when the page is left.
+    return
+  }
+  staleArea = null
+  window.removeEventListener('pagehide', retryStaleCleanup)
+}
+
+/**
+ * Stops using a storage area that has started failing, for an empty one in this tab's memory. The stored
+ * session is removed, or else overwritten with an unreadable value, so a reload cannot pick the old token up
+ * again; when the storage refuses both, removing it is retried later (see `staleArea`).
  */
 function abandonArea(): void {
-  try {
-    area.write('')
-  } catch {
-    // The storage refuses every change; it is no longer used either way.
-  }
+  const abandoned = area
   area = memoryArea()
+  try {
+    abandoned.remove()
+    return
+  } catch {
+    // Try overwriting it instead.
+  }
+  try {
+    abandoned.write('')
+  } catch {
+    staleArea = abandoned
+    window.addEventListener('pagehide', retryStaleCleanup)
+  }
 }
 
 /** The stored value, or `null` (and an empty memory area from now on) when the storage fails to read. */
@@ -79,6 +117,7 @@ function readArea(): string | null {
     return area.read()
   } catch {
     abandonArea()
+    storageLostHandler?.()
     return null
   }
 }
@@ -123,6 +162,7 @@ function toUsableToken(session: StoredSession | null, now: number): StoredToken 
 
 /** This tab's token, or `null` when it has none or it is malformed or expired. */
 export function getStoredToken(now: number = Date.now()): StoredToken | null {
+  retryStaleCleanup()
   return toUsableToken(parseSession(readArea()), now)
 }
 
@@ -130,6 +170,7 @@ export function getStoredToken(now: number = Date.now()): StoredToken | null {
 export function storeToken(accessToken: string, expiresAtUtc: string): void {
   const session: StoredSession = { accessToken, expiresAtUtc }
   const value = JSON.stringify(session)
+  retryStaleCleanup()
   try {
     area.write(value)
   } catch {
@@ -139,9 +180,18 @@ export function storeToken(accessToken: string, expiresAtUtc: string): void {
   }
 }
 
-/** Forgets this tab's session. Other tabs keep theirs. Never throws, so signing out always completes. */
-export function clearStoredToken(): void {
+/**
+ * Forgets this tab's session. Other tabs keep theirs. Never throws, so signing out always completes.
+ *
+ * Returns `false` when a copy of a session this tab has ended may still be in sessionStorage, because the
+ * storage refuses every change. This tab never reads it again, and it is removed as soon as the storage works
+ * again in this tab. If the storage only works again after a reload, that reload can still find it: when the
+ * browser refuses every change to the tab's storage, nothing in the page can remove what is already there.
+ */
+export function clearStoredToken(): boolean {
+  retryStaleCleanup()
   removeFromArea()
+  return staleArea === null
 }
 
 /**
@@ -158,6 +208,7 @@ export function tidyStoredSession(now: number = Date.now()): void {
     // localStorage is unavailable, so nothing can have been stored there.
   }
 
+  retryStaleCleanup()
   const raw = readArea()
   if (raw !== null && toUsableToken(parseSession(raw), now) === null) {
     removeFromArea()

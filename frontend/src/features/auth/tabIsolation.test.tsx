@@ -47,6 +47,37 @@ class TabStorage implements Storage {
   }
 }
 
+/** A tab's sessionStorage that can start refusing reads or changes while the tab is open, and recover. */
+class FlakyTabStorage extends TabStorage {
+  readonly fail = { read: false, change: false }
+
+  getItem(key: string) {
+    if (this.fail.read) {
+      throw new DOMException('The storage cannot be read.', 'SecurityError')
+    }
+    return super.getItem(key)
+  }
+
+  removeItem(key: string) {
+    if (this.fail.change) {
+      throw new DOMException('The storage refuses changes.', 'SecurityError')
+    }
+    super.removeItem(key)
+  }
+
+  setItem(key: string, value: string) {
+    if (this.fail.change) {
+      throw new DOMException('The storage refuses changes.', 'SecurityError')
+    }
+    super.setItem(key, value)
+  }
+
+  /** The raw stored session, read past any failure, as a reload would see it once the storage works. */
+  peek() {
+    return super.getItem(SESSION_KEY)
+  }
+}
+
 /** The API all tabs talk to. Each account's token is `token-<email>`. */
 class FakeBackend {
   private readonly accounts = new Map<string, { user: User; expiresAtUtc: string }>()
@@ -376,5 +407,76 @@ describe('per-tab sessions when the browser refuses sessionStorage', () => {
 
     expect(reloaded.view.getByText('status: anonymous')).toBeInTheDocument()
     expect(localStorage.getItem(SESSION_KEY)).toBeNull()
+  })
+})
+
+describe('per-tab sessions when sessionStorage starts failing while signed in', () => {
+  afterEach(() => {
+    localStorage.clear()
+  })
+
+  it('signs the tab out, instead of sending requests without a token, when the session can no longer be read', async () => {
+    const backend = backendWithAccounts()
+    const storage = new FlakyTabStorage()
+    const tab = await openTab(backend, storage)
+    await tab.signIn(normalUser)
+
+    storage.fail.read = true
+    const sent = await tab.request()
+
+    expect(sent).toBeUndefined()
+    expect(tab.view.getByText('status: anonymous')).toBeInTheDocument()
+    expect(tab.view.getByText('expired: true')).toBeInTheDocument()
+    storage.fail.read = false
+    const reloaded = await openTab(backend, storage)
+    expect(reloaded.view.getByText('status: anonymous')).toBeInTheDocument()
+  })
+
+  it('signs out at once when the storage refuses every change, and removes the stored token once it works again', async () => {
+    const backend = backendWithAccounts()
+    const storage = new FlakyTabStorage()
+    const tab = await openTab(backend, storage)
+    await tab.signIn(normalUser)
+
+    storage.fail.change = true
+    tab.signOut()
+    expect(tab.view.getByText('status: anonymous')).toBeInTheDocument()
+    expect(await tab.request()).toBeUndefined()
+    // Not claimed as removed: the browser refused it.
+    expect(storage.peek()).toContain(`token-${normalUser.email}`)
+
+    storage.fail.change = false
+    await tab.request()
+
+    expect(storage.peek()).toBeNull()
+    const reloaded = await openTab(backend, storage)
+    expect(reloaded.view.getByText('status: anonymous')).toBeInTheDocument()
+  })
+
+  it('never brings back the previous account after switching account while the storage refused changes', async () => {
+    const backend = backendWithAccounts()
+    const storage = new FlakyTabStorage()
+    const tab = await openTab(backend, storage)
+    await tab.signIn(normalUser)
+
+    storage.fail.change = true
+    await tab.signIn(adminUser)
+    expect(await tab.request()).toBe(`Bearer token-${adminUser.email}`)
+    storage.fail.change = false
+    await tab.request()
+
+    expect(storage.peek()).toBeNull()
+    const reloaded = await openTab(backend, storage)
+    expect(reloaded.view.getByText('status: anonymous')).toBeInTheDocument()
+    expect(reloaded.view.queryByText(`user: ${normalUser.name}`)).not.toBeInTheDocument()
+  })
+
+  it('a 401 for a request sent while signed out still changes nothing', async () => {
+    const tab = await openTab(backendWithAccounts(), new FlakyTabStorage())
+
+    expect(await tab.request()).toBeUndefined()
+
+    expect(tab.view.getByText('status: anonymous')).toBeInTheDocument()
+    expect(tab.view.getByText('expired: false')).toBeInTheDocument()
   })
 })

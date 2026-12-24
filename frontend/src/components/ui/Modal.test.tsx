@@ -29,6 +29,35 @@ function Harness({ body = 'Body text', footer, dismissible }: HarnessProps) {
   )
 }
 
+/** Two dialogs that open and close independently, each with buttons outside it to do so. */
+function TwoDialogs() {
+  const [open, setOpen] = useState({ 'First dialog': false, 'Second dialog': false })
+  const titles = ['First dialog', 'Second dialog'] as const
+  return (
+    <>
+      {titles.map((title) => (
+        <div key={title}>
+          <button onClick={() => setOpen((current) => ({ ...current, [title]: true }))}>
+            Open {title}
+          </button>
+          <Modal
+            open={open[title]}
+            title={title}
+            onClose={() => setOpen((current) => ({ ...current, [title]: false }))}
+            footer={
+              <Button onClick={() => setOpen((current) => ({ ...current, [title]: false }))}>
+                Close {title}
+              </Button>
+            }
+          >
+            {title} body
+          </Modal>
+        </div>
+      ))}
+    </>
+  )
+}
+
 function openDialog() {
   // A real click also focuses the button; jsdom's does not.
   const opener = screen.getByRole('button', { name: 'Open' })
@@ -71,6 +100,35 @@ describe('Modal', () => {
     unmount()
 
     expect(document.body.style.overflow).toBe('')
+  })
+
+  it.each([
+    ['first opened closes first', ['First dialog', 'Second dialog']],
+    ['last opened closes first', ['Second dialog', 'First dialog']],
+  ])('keeps the page locked until the last of two dialogs closes (%s)', (_, closingOrder) => {
+    document.body.style.overflow = 'scroll'
+    render(<TwoDialogs />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open First dialog' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open Second dialog' }))
+    expect(document.body.style.overflow).toBe('hidden')
+
+    fireEvent.click(screen.getByRole('button', { name: `Close ${closingOrder[0]}` }))
+    expect(document.body.style.overflow).toBe('hidden')
+
+    fireEvent.click(screen.getByRole('button', { name: `Close ${closingOrder[1]}` }))
+    expect(document.body.style.overflow).toBe('scroll')
+  })
+
+  it('restores the page when two open dialogs are removed together', () => {
+    document.body.style.overflow = 'auto'
+    const { unmount } = render(<TwoDialogs />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open First dialog' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open Second dialog' }))
+
+    unmount()
+
+    expect(document.body.style.overflow).toBe('auto')
   })
 
   it('can take focus itself', () => {

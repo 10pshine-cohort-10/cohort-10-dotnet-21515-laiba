@@ -6,6 +6,7 @@ import {
   clearStoredToken,
   delayUntil,
   getStoredToken,
+  setStorageLostHandler,
   storeToken,
   tidyStoredSession,
   type StoredToken,
@@ -78,6 +79,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setUnauthorizedHandler(() => endSession('expired'))
     return () => setUnauthorizedHandler(null)
+  }, [endSession])
+
+  // When this tab's storage stops being readable the token is gone: requests would go out without it, so the
+  // tab must not keep looking signed in. Only a session that exists can end.
+  const hasSession = useRef(session !== null)
+  useEffect(() => {
+    hasSession.current = session !== null
+  }, [session])
+  useEffect(() => {
+    setStorageLostHandler(() => {
+      if (hasSession.current) {
+        endSession('expired')
+      }
+    })
+    return () => setStorageLostHandler(null)
   }, [endSession])
 
   // The backend allows no clock skew, so end the session the moment the token expires.

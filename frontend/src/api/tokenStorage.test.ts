@@ -186,7 +186,8 @@ describe('tokenStorage when the browser refuses sessionStorage', () => {
     // The storage is no longer used: a new session stays in memory.
     tab.storeToken('token-2', LATER)
     expect(tab.getStoredToken(NOW)?.accessToken).toBe('token-2')
-    expect(backing.get(SESSION_KEY)).not.toContain('token-2')
+    // The unreadable storage's copy was removed, and the new session never went there.
+    expect(backing.has(SESSION_KEY)).toBe(false)
   })
 
   it('never reads the old token again when removing it starts failing later', async () => {
@@ -213,6 +214,82 @@ describe('tokenStorage when the browser refuses sessionStorage', () => {
     expect(() => tab.tidyStoredSession(NOW)).not.toThrow()
     expect(() => tab.clearStoredToken()).not.toThrow()
     expect(tab.getStoredToken(NOW)).toBeNull()
+  })
+})
+
+describe('tokenStorage when sessionStorage stops working', () => {
+  it('tells the session owner when the session can no longer be read, and only then', async () => {
+    const { storage, fail } = storageThatFailsLater()
+    const tab = await loadInTab(storage)
+    const onStorageLost = vi.fn()
+    tab.setStorageLostHandler(onStorageLost)
+    tab.storeToken('token-1', LATER)
+
+    tab.getStoredToken(NOW)
+    expect(onStorageLost).not.toHaveBeenCalled()
+    fail.getItem = true
+    tab.getStoredToken(NOW)
+
+    expect(onStorageLost).toHaveBeenCalledOnce()
+  })
+
+  it('reports a sign-out whose stored copy could not be removed, and removes it once the storage works again', async () => {
+    const { storage, backing, fail } = storageThatFailsLater()
+    const tab = await loadInTab(storage)
+    tab.storeToken('token-1', LATER)
+    fail.removeItem = true
+    fail.setItem = true
+
+    expect(tab.clearStoredToken()).toBe(false)
+    expect(tab.getStoredToken(NOW)).toBeNull()
+    // Honestly still there: the browser refused every change.
+    expect(backing.get(SESSION_KEY)).toContain('token-1')
+
+    fail.removeItem = false
+    fail.setItem = false
+    tab.getStoredToken(NOW)
+
+    expect(backing.has(SESSION_KEY)).toBe(false)
+    expect(tab.clearStoredToken()).toBe(true)
+  })
+
+  it('removes the stale copy when the page is left, if the storage works by then', async () => {
+    const { storage, backing, fail } = storageThatFailsLater()
+    const tab = await loadInTab(storage)
+    tab.storeToken('token-1', LATER)
+    fail.removeItem = true
+    fail.setItem = true
+    tab.clearStoredToken()
+    fail.removeItem = false
+
+    window.dispatchEvent(new Event('pagehide'))
+
+    expect(backing.has(SESSION_KEY)).toBe(false)
+  })
+
+  it("removes the previous account's stored token once the storage works again after a replacement failed", async () => {
+    const { storage, backing, fail } = storageThatFailsLater()
+    const tab = await loadInTab(storage)
+    tab.storeToken('token-a', LATER)
+    fail.removeItem = true
+    fail.setItem = true
+
+    tab.storeToken('token-b', LATER)
+    expect(tab.getStoredToken(NOW)?.accessToken).toBe('token-b')
+    expect(backing.get(SESSION_KEY)).toContain('token-a')
+    fail.removeItem = false
+    fail.setItem = false
+    tab.getStoredToken(NOW)
+
+    expect(backing.has(SESSION_KEY)).toBe(false)
+    // The new session stays in this tab's memory, never in the storage that failed.
+    expect(tab.getStoredToken(NOW)?.accessToken).toBe('token-b')
+  })
+
+  it('reports a normal sign-out as complete', () => {
+    storeToken('token-1', LATER)
+
+    expect(clearStoredToken()).toBe(true)
   })
 })
 

@@ -5,6 +5,26 @@ import { createPortal } from 'react-dom'
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+// Open dialogs share one scroll lock: the page's own overflow is saved when the first one opens and restored
+// only when the last one closes, whatever order they close in.
+let scrollLocks = 0
+let overflowBeforeLock = ''
+
+function lockPageScroll(): void {
+  if (scrollLocks === 0) {
+    overflowBeforeLock = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+  }
+  scrollLocks += 1
+}
+
+function unlockPageScroll(): void {
+  scrollLocks = Math.max(scrollLocks - 1, 0)
+  if (scrollLocks === 0) {
+    document.body.style.overflow = overflowBeforeLock
+  }
+}
+
 /** The usable `data-autofocus` element, else the panel; with none marked, the first focusable element. */
 function initialFocusTarget(panel: HTMLElement): HTMLElement {
   const marked = panel.querySelector<HTMLElement>('[data-autofocus]')
@@ -51,12 +71,8 @@ export function Modal({ open, title, onClose, children, footer, dismissible = tr
     if (!open) {
       return
     }
-    const { body } = document
-    const previousOverflow = body.style.overflow
-    body.style.overflow = 'hidden'
-    return () => {
-      body.style.overflow = previousOverflow
-    }
+    lockPageScroll()
+    return unlockPageScroll
   }, [open])
 
   if (!open) {
