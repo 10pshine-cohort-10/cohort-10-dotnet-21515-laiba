@@ -65,6 +65,8 @@ public class CorsTests : IClassFixture<ApiFactory>
     [InlineData("*")]
     [InlineData("http://localhost:5173/")]
     [InlineData("localhost:5173")]
+    [InlineData("https://user@frontend.example.test")]
+    [InlineData("https://user:secret@frontend.example.test")]
     public void Startup_InvalidAllowedOrigin_FailsToStart(string origin)
     {
         ArgumentNullException.ThrowIfNull(origin);
@@ -74,6 +76,23 @@ public class CorsTests : IClassFixture<ApiFactory>
         var act = () => factory.CreateClient();
 
         act.Should().Throw<Exception>();
+    }
+
+    [Theory]
+    [InlineData("http://localhost:5173")]
+    [InlineData("https://tasks.example.com")]
+    [InlineData("https://tasks.example.com:8443")]
+    public async Task Startup_ValidAllowedOrigin_StartsAndAllowsThatOrigin(string origin)
+    {
+        ArgumentNullException.ThrowIfNull(origin);
+
+        using var factory = new CorsOriginApiFactory(origin);
+        using var client = factory.CreateClient();
+        using var request = Preflight(origin, HttpMethods.Patch);
+
+        using var response = await client.SendAsync(request);
+
+        HeaderValue(response, HeaderNames.AccessControlAllowOrigin).Should().Be(origin);
     }
 
     private static HttpRequestMessage Preflight(string origin, string method)

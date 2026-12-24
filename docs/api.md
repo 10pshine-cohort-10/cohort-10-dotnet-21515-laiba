@@ -6,7 +6,7 @@
 
 ## Cross-origin requests (CORS)
 
-A browser front-end served from another origin may call the API only if its exact origin is listed in `Cors:AllowedOrigins`. Development allows `http://localhost:5173` (the Vite dev server, `appsettings.Development.json`); the base `appsettings.json` allows none. Each entry must be `scheme://host[:port]` with no path, trailing slash or wildcard, or the API refuses to start. Allowed: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, the `Authorization` and `Content-Type` request headers, and reading the `Retry-After` response header. Credentials (cookies) are not allowed; send the bearer token in the `Authorization` header.
+A browser front-end served from another origin may call the API only if its exact origin is listed in `Cors:AllowedOrigins`. Development allows `http://localhost:5173` (the Vite dev server, `appsettings.Development.json`); the base `appsettings.json` allows none. Each entry must be `scheme://host[:port]` with no user name or password, path, trailing slash or wildcard, or the API refuses to start. Allowed: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, the `Authorization` and `Content-Type` request headers, and reading the `Retry-After` response header. Credentials (cookies) are not allowed; send the bearer token in the `Authorization` header.
 
 ## Authentication
 
@@ -46,7 +46,7 @@ Errors raised by the application use ProblemDetails, whatever the `Accept` heade
 | 401 | Missing/invalid token, or invalid login credentials (always `"Invalid email or password."`) |
 | 403 | Authenticated but not allowed (e.g. a User calling an Admin endpoint) |
 | 404 | Resource not found - also returned when a User asks for a task that is not assigned to them |
-| 409 | Email already registered |
+| 409 | Email already registered, or a task was reassigned or deleted by another request while it was being changed |
 | 429 | Too many login or registration attempts from this IP address; the `Retry-After` header says how many seconds to wait |
 | 500 | Unexpected error - generic message only; details are logged, never returned (outside Development) |
 
@@ -135,11 +135,13 @@ Request (same body for both; `assignedToUserId: null` leaves/makes the task unas
 
 - `title`: required, max 200. `description`: optional, max 2000.
 - POST -> `201` with the task and a `Location` header; PUT -> `200` with the task.
-- Errors: `400` (validation, unknown category, invalid assignee, past due date), `401`, `403`, `404` (PUT, unknown task).
+- Errors: `400` (validation, unknown category, invalid assignee, past due date), `401`, `403`, `404` (PUT, unknown task), `409` (PUT, another request changed the task's assignee or deleted it after it was read; nothing is saved, so a requested assignee or unassignment is never reported as saved while another one is kept).
 
 ### PATCH /api/tasks/{id}/status (Admin or assignee)
 
-Request: `{ "status": "InProgress" }` -> `200` with the task. Errors: `400`, `401`, `404` (unknown task, or not assigned to the calling User).
+Request: `{ "status": "InProgress" }` -> `200` with the task. Errors: `400`, `401`, `404` (unknown task, or not assigned to the calling User), `409` (Admin only: another request reassigned or deleted the task after it was read).
+
+The change is saved only if the task still has the assignee it was read with, checked in the database as part of the same update. A User whose task is reassigned or unassigned before their change is saved gets `404` and nothing changes. The returned task is read within the caller's visibility, so a User never receives a task that was reassigned away from them, even right after their change was saved (they get `404` instead).
 
 ### GET /api/tasks
 
@@ -150,7 +152,7 @@ Sorted by due date ascending (tasks without a due date last), then newest first.
 
 ### DELETE /api/tasks/{id} (Admin)
 
-`204` on success. Hard delete. Errors: `401`, `403`, `404`.
+`204` on success. Hard delete. Errors: `401`, `403`, `404`, `409` (another request reassigned or deleted the task after it was read).
 
 ### GET /api/categories
 

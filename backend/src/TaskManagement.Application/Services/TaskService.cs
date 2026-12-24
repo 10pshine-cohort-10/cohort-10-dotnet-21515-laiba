@@ -131,6 +131,8 @@ public sealed class TaskService : ITaskService
             task.AssignTo(request.AssignedToUserId, now);
         }
 
+        // Throws ConflictException (409) if another request changed the assignee after it was read, so the requested
+        // assignee, or an explicit unassignment, is never reported as saved while a different one is kept.
         await _taskRepository.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation("Task {TaskId} updated by {UserId}", task.Id, requester.UserId);
@@ -163,7 +165,17 @@ public sealed class TaskService : ITaskService
 
         var previousStatus = task.Status;
         task.ChangeStatus(request.Status, UtcNow());
-        await _taskRepository.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            // Saved only if the task still has the assignee read above, so a User whose task was reassigned or
+            // unassigned in the meantime cannot change it.
+            await _taskRepository.SaveChangesAsync(cancellationToken);
+        }
+        catch (ConflictException) when (!requester.IsAdmin)
+        {
+            throw NotFoundFor(taskId, requester);
+        }
 
         _logger.LogInformation(
             "Task {TaskId} status changed from {PreviousStatus} to {Status} by {UserId}",
@@ -172,7 +184,9 @@ public sealed class TaskService : ITaskService
             task.Status,
             requester.UserId);
 
-        return await GetExistingAsync(task.Id, cancellationToken);
+        // Read back within the requester's scope, so a task reassigned right after the save is not shown to them.
+        return await _taskRepository.GetByIdAsync(task.Id, requester.TaskScope, cancellationToken)
+            ?? throw NotFoundFor(taskId, requester);
     }
 
     public async Task DeleteAsync(Guid taskId, RequestingUser requester, CancellationToken cancellationToken)

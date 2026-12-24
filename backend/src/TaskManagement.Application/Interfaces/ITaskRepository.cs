@@ -26,5 +26,9 @@ public interface ITaskRepository
         Guid? assignedToUserId,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Saves pending changes. Each update or delete applies only if the task still has the assignee it was read
+    /// with; otherwise nothing is saved and a <see cref="Exceptions.ConflictException"/> is thrown.
+    /// </summary>
     Task SaveChangesAsync(CancellationToken cancellationToken);
 }

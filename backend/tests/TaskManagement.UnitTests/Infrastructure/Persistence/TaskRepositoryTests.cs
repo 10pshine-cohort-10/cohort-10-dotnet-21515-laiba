@@ -1,12 +1,14 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using TaskManagement.Application.DTOs.Tasks;
+using TaskManagement.Application.Exceptions;
 using TaskManagement.Application.Interfaces;
 using TaskManagement.Domain.Constants;
 using TaskManagement.Domain.Entities;
 using TaskManagement.Domain.Enums;
 using TaskManagement.Infrastructure.Persistence;
 using TaskManagement.Infrastructure.Persistence.Configurations;
+using TaskManagement.Infrastructure.Persistence.Repositories;
 using TaskManagement.UnitTests.Common;
 
 namespace TaskManagement.UnitTests.Infrastructure.Persistence;
@@ -289,6 +291,118 @@ public class TaskRepositoryTests : IAsyncLifetime
         var act = () => context.SaveChangesAsync();
 
         await act.Should().ThrowAsync<DbUpdateException>();
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_StatusChangeWithoutConcurrentChange_SavesIt()
+    {
+        var task = NewTask("Alice 1", _aliceId);
+        await AddTasksAsync(task);
+
+        var asAlice = (await _sut.GetForUpdateAsync(task.Id, _aliceId, CancellationToken.None))!;
+        asAlice.ChangeStatus(TaskItemStatus.Completed, UpdatedTime);
+        await _sut.SaveChangesAsync(CancellationToken.None);
+
+        (await ReadAsync(task.Id)).Status.Should().Be(TaskItemStatus.Completed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SaveChangesAsync_StatusChangeAfterTaskReassignedOrUnassigned_ThrowsConflictAndKeepsStatus(
+        bool reassign)
+    {
+        var task = NewTask("Alice 1", _aliceId);
+        await AddTasksAsync(task);
+        var asAlice = (await _sut.GetForUpdateAsync(task.Id, _aliceId, CancellationToken.None))!;
+        Guid? newAssignee = reassign ? _bobId : null;
+        await InOtherRequestAsync(async repository =>
+            (await repository.GetForUpdateAsync(task.Id, null, CancellationToken.None))!.AssignTo(newAssignee, UpdatedTime));
+
+        asAlice.ChangeStatus(TaskItemStatus.Completed, UpdatedTime);
+        var act = () => _sut.SaveChangesAsync(CancellationToken.None);
+
+        await act.Should().ThrowAsync<ConflictException>();
+        var saved = await ReadAsync(task.Id);
+        saved.Status.Should().Be(TaskItemStatus.Pending);
+        saved.AssignedToUserId.Should().Be(newAssignee);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_AdminKeepsTaskUnassignedWhileAnotherAdminAssignsIt_ThrowsConflictAndKeepsAssignment()
+    {
+        var task = NewTask("Unassigned", null);
+        await AddTasksAsync(task);
+        var asAdmin = (await _sut.GetForUpdateAsync(task.Id, null, CancellationToken.None))!;
+        await InOtherRequestAsync(async repository =>
+            (await repository.GetForUpdateAsync(task.Id, null, CancellationToken.None))!.AssignTo(_aliceId, UpdatedTime));
+
+        asAdmin.UpdateDetails("Renamed", null, TaskPriority.High, null, Work, UpdatedTime);
+        var act = () => _sut.SaveChangesAsync(CancellationToken.None);
+
+        await act.Should().ThrowAsync<ConflictException>();
+        var saved = await ReadAsync(task.Id);
+        saved.AssignedToUserId.Should().Be(_aliceId);
+        saved.Title.Should().Be("Unassigned");
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_AdminUnassignsWhileAnotherAdminReassigns_ThrowsConflictAndKeepsReassignment()
+    {
+        var task = NewTask("Alice 1", _aliceId);
+        await AddTasksAsync(task);
+        var asAdmin = (await _sut.GetForUpdateAsync(task.Id, null, CancellationToken.None))!;
+        await InOtherRequestAsync(async repository =>
+            (await repository.GetForUpdateAsync(task.Id, null, CancellationToken.None))!.AssignTo(_bobId, UpdatedTime));
+
+        asAdmin.AssignTo(null, UpdatedTime);
+        var act = () => _sut.SaveChangesAsync(CancellationToken.None);
+
+        await act.Should().ThrowAsync<ConflictException>();
+        (await ReadAsync(task.Id)).AssignedToUserId.Should().Be(_bobId);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_AdminReassignsWithoutConcurrentChange_SavesIt()
+    {
+        var task = NewTask("Alice 1", _aliceId);
+        await AddTasksAsync(task);
+
+        var asAdmin = (await _sut.GetForUpdateAsync(task.Id, null, CancellationToken.None))!;
+        asAdmin.AssignTo(_bobId, UpdatedTime);
+        await _sut.SaveChangesAsync(CancellationToken.None);
+
+        (await ReadAsync(task.Id)).AssignedToUserId.Should().Be(_bobId);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_StatusChangeOfTaskDeletedMeanwhile_ThrowsConflict()
+    {
+        var task = NewTask("Alice 1", _aliceId);
+        await AddTasksAsync(task);
+        var asAlice = (await _sut.GetForUpdateAsync(task.Id, _aliceId, CancellationToken.None))!;
+        await InOtherRequestAsync(async repository =>
+            repository.Remove((await repository.GetForUpdateAsync(task.Id, null, CancellationToken.None))!));
+
+        asAlice.ChangeStatus(TaskItemStatus.Completed, UpdatedTime);
+        var act = () => _sut.SaveChangesAsync(CancellationToken.None);
+
+        await act.Should().ThrowAsync<ConflictException>();
+    }
+
+    // Another request: its own DbContext on the same database, saved before the test's own save.
+    private async Task InOtherRequestAsync(Func<ITaskRepository, Task> change)
+    {
+        await using var context = new AppDbContext(_host.Get<DbContextOptions<AppDbContext>>());
+        var repository = new TaskRepository(context);
+        await change(repository);
+        await repository.SaveChangesAsync(CancellationToken.None);
+    }
+
+    private async Task<TaskItem> ReadAsync(Guid taskId)
+    {
+        await using var context = new AppDbContext(_host.Get<DbContextOptions<AppDbContext>>());
+        return await context.Tasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
     }
 
     private TaskItem NewTask(

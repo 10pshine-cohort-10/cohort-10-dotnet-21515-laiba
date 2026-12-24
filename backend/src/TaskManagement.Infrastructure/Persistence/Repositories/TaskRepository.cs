@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using TaskManagement.Application.Constants;
 using TaskManagement.Application.DTOs.Common;
 using TaskManagement.Application.DTOs.Tasks;
+using TaskManagement.Application.Exceptions;
 using TaskManagement.Application.Interfaces;
 using TaskManagement.Domain.Entities;
 
@@ -89,7 +91,18 @@ public sealed class TaskRepository : ITaskRepository
         return new PagedResult<TaskDto>(items, query.Page, query.PageSize, totalCount);
     }
 
-    public Task SaveChangesAsync(CancellationToken cancellationToken) => _context.SaveChangesAsync(cancellationToken);
+    public async Task SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            // The task was deleted, or its assignee (a concurrency token) changed, after it was read.
+            throw new ConflictException(ErrorMessages.TaskChangedConcurrently, exception);
+        }
+    }
 
     /// <summary>
     /// Restricts a query to the tasks assigned to <paramref name="assignedToUserId"/> when it is set.

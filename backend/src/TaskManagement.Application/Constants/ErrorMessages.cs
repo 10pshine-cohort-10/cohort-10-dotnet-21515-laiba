@@ -12,6 +12,8 @@ public static class ErrorMessages
     public const string AdminOnly = "Only an Admin can perform this action.";
     public const string CategoryNotFound = "The selected category does not exist.";
     public const string AssigneeNotAssignable = "Tasks can only be assigned to an existing user with the User role.";
+    public const string TaskChangedConcurrently =
+        "The task was reassigned or deleted by someone else at the same time. Reload it and try again.";
     public const string DueDateInPast = "The due date cannot be in the past.";
     public const string InvalidPriority = "Priority must be Low, Medium or High.";
     public const string InvalidStatus = "Status must be Pending, InProgress or Completed.";

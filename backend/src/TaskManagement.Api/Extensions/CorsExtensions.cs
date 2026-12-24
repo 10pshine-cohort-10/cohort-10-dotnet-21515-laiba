@@ -13,7 +13,7 @@ public static class CorsExtensions
 {
     private const string InvalidOriginsMessage =
         "Cors:AllowedOrigins must contain only exact http or https origins (scheme, host and optional port), "
-        + "without wildcards, paths or a trailing slash.";
+        + "without wildcards, user names, paths or a trailing slash.";
 
     /// <summary>
     /// Binds and validates <see cref="FrontendCorsOptions"/> and adds a policy that allows only the configured
@@ -48,8 +48,10 @@ public static class CorsExtensions
     }
 
     // An origin is compared as an exact string, so anything but "scheme://host[:port]" would never match.
+    // GetLeftPart keeps any "user:password@" part, so that is rejected on its own: a browser never sends one.
     private static bool IsExactOrigin(string? origin) =>
         Uri.TryCreate(origin, UriKind.Absolute, out var uri)
         && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+        && uri.UserInfo.Length == 0
         && string.Equals(origin, uri.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase);
 }

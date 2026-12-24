@@ -2,6 +2,7 @@ using FluentAssertions;
 using FluentValidation;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using TaskManagement.Application.Constants;
 using TaskManagement.Application.DTOs.Tasks;
 using TaskManagement.Application.Exceptions;
 using TaskManagement.Application.Interfaces;
@@ -241,6 +242,20 @@ public class TaskServiceTests
     }
 
     [Fact]
+    public async Task UpdateAsync_AssigneeChangedConcurrently_ThrowsConflictExceptionWithoutReturningTask()
+    {
+        var task = ExistingTask(assignee: UserWithRoles(Roles.User));
+        _taskRepository
+            .Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ConflictException(ErrorMessages.TaskChangedConcurrently));
+
+        var act = () => _sut.UpdateAsync(task.Id, Request(assignee: null), _admin, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ConflictException>();
+        _taskRepository.Verify(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task UpdateStatusAsync_AssigneeReopensCompletedTask_ChangesStatus()
     {
         var task = ExistingTask(assignee: _user.UserId, scope: _user.UserId);
@@ -275,6 +290,75 @@ public class TaskServiceTests
         await _sut.UpdateStatusAsync(task.Id, new UpdateTaskStatusRequest(TaskItemStatus.InProgress), _admin, CancellationToken.None);
 
         task.Status.Should().Be(TaskItemStatus.InProgress);
+    }
+
+    [Fact]
+    public async Task UpdateStatusAsync_User_ReadsResponseWithinOwnScope()
+    {
+        var task = ExistingTask(assignee: _user.UserId, scope: _user.UserId);
+
+        var result = await _sut.UpdateStatusAsync(
+            task.Id,
+            new UpdateTaskStatusRequest(TaskItemStatus.Completed),
+            _user,
+            CancellationToken.None);
+
+        result.Id.Should().Be(task.Id);
+        _taskRepository.Verify(r => r.GetByIdAsync(task.Id, _user.UserId, It.IsAny<CancellationToken>()), Times.Once);
+        _taskRepository.Verify(r => r.GetByIdAsync(It.IsAny<Guid>(), null, It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateStatusAsync_TaskReassignedAfterSave_ThrowsNotFoundExceptionWithoutReturningTask()
+    {
+        var task = ExistingTask(assignee: _user.UserId, scope: _user.UserId);
+        _taskRepository
+            .Setup(r => r.GetByIdAsync(task.Id, _user.UserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((TaskDto?)null);
+
+        var act = () => _sut.UpdateStatusAsync(
+            task.Id,
+            new UpdateTaskStatusRequest(TaskItemStatus.Completed),
+            _user,
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<NotFoundException>();
+        _taskRepository.Verify(r => r.GetByIdAsync(It.IsAny<Guid>(), null, It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateStatusAsync_UserTaskReassignedBeforeSave_ThrowsNotFoundException()
+    {
+        var task = ExistingTask(assignee: _user.UserId, scope: _user.UserId);
+        _taskRepository
+            .Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ConflictException(ErrorMessages.TaskChangedConcurrently));
+
+        var act = () => _sut.UpdateStatusAsync(
+            task.Id,
+            new UpdateTaskStatusRequest(TaskItemStatus.Completed),
+            _user,
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<NotFoundException>();
+        _taskRepository.Verify(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateStatusAsync_AdminTaskReassignedBeforeSave_ThrowsConflictException()
+    {
+        var task = ExistingTask(assignee: Guid.NewGuid());
+        _taskRepository
+            .Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ConflictException(ErrorMessages.TaskChangedConcurrently));
+
+        var act = () => _sut.UpdateStatusAsync(
+            task.Id,
+            new UpdateTaskStatusRequest(TaskItemStatus.Completed),
+            _admin,
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<ConflictException>();
     }
 
     [Fact]
@@ -389,6 +473,9 @@ public class TaskServiceTests
             _taskRepository
                 .Setup(r => r.GetForUpdateAsync(task.Id, scope, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(task);
+            _taskRepository
+                .Setup(r => r.GetByIdAsync(task.Id, scope, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Dto(task.Id));
         }
 
         return task;
