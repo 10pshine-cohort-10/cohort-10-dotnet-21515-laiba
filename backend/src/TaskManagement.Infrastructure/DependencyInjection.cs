@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Net.Mail;
 using Microsoft.AspNetCore.Identity;
@@ -21,7 +22,11 @@ public static class DependencyInjection
     public const string ConnectionStringName = "DefaultConnection";
 
     private const string InvalidFrontendBaseUrlMessage =
-        "AccountEmails:FrontendBaseUrl must be an absolute http or https URL, such as https://tasks.example.com.";
+        "AccountEmails:FrontendBaseUrl must be an absolute http or https URL, such as https://tasks.example.com. "
+        + "It may only be empty while Smtp:Host is empty, so no email is sent.";
+
+    private const string InvalidTokenLifetimeMessage =
+        "AccountEmails:TokenLifetimeMinutes must be between 5 and 1440.";
 
     private const string InvalidSmtpMessage =
         "Smtp settings are incomplete: set SenderEmail, a Port between 1 and 65535, and keep EnableSsl on unless "
@@ -70,10 +75,15 @@ public static class DependencyInjection
             .AddDefaultTokenProviders();
 
         services.AddDataProtection();
+        // Links in emails need the front-end's address, so it is required once Smtp:Host turns email on. With
+        // email off the API must still start without it; a value that is set must still be a valid address.
         services.AddOptions<AccountEmailOptions>()
             .BindConfiguration(AccountEmailOptions.SectionName)
-            .ValidateDataAnnotations()
-            .Validate(options => IsHttpUrl(options.FrontendBaseUrl), InvalidFrontendBaseUrlMessage)
+            .Validate(HasValidTokenLifetime, InvalidTokenLifetimeMessage)
+            .Validate<IOptions<SmtpOptions>>(
+                (emails, smtp) => IsHttpUrl(emails.FrontendBaseUrl)
+                    || (!smtp.Value.IsConfigured && string.IsNullOrWhiteSpace(emails.FrontendBaseUrl)),
+                InvalidFrontendBaseUrlMessage)
             .ValidateOnStart();
         services.AddOptions<DataProtectionTokenProviderOptions>()
             .Configure<IOptions<AccountEmailOptions>>((tokens, emails) =>
@@ -104,6 +114,13 @@ public static class DependencyInjection
 
         return services;
     }
+
+    // Checks only the [Range] on TokenLifetimeMinutes: whether FrontendBaseUrl is required depends on SmtpOptions.
+    private static bool HasValidTokenLifetime(AccountEmailOptions options) =>
+        Validator.TryValidateProperty(
+            options.TokenLifetimeMinutes,
+            new ValidationContext(options) { MemberName = nameof(AccountEmailOptions.TokenLifetimeMinutes) },
+            validationResults: null);
 
     private static bool IsHttpUrl(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri)
