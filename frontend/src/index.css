@@ -17,9 +17,13 @@
   --color-success: var(--color-success);
   --color-warning: var(--color-warning);
   --color-danger: var(--color-danger);
+  --color-on-primary: var(--color-on-primary);
 
   --radius-sm: var(--radius-sm);
   --radius-md: var(--radius-md);
+
+  --shadow-soft: var(--shadow-soft);
+  --shadow-overlay: var(--shadow-overlay);
 
   --font-heading: var(--font-heading);
   --font-body: var(--font-body);
