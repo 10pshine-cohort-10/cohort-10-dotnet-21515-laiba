@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, within } from '@testing-library/react'
 import { AxiosError, type AxiosAdapter, type AxiosResponse } from 'axios'
+import { useEffect } from 'react'
+import type { AuthContextValue } from '../../hooks/authContext'
 import { adminUser, normalUser } from '../../test/renderWithProviders'
 import type { User } from '../../types/user'
 
@@ -137,11 +139,25 @@ class FakeBackend {
   }
 }
 
+type TokenStorageModule = typeof import('../../api/tokenStorage')
+
+interface TabOptions {
+  /**
+   * Runs in an effect of a component inside the AuthProvider whenever the auth state changes, as a page's
+   * effect would. Child effects run before the AuthProvider's own, in the same commit.
+   */
+  onAuthChange?: (auth: AuthContextValue, tokenStorage: TokenStorageModule) => void
+}
+
 /**
  * Opens a browser tab: a fresh copy of the app's auth modules (each real tab runs its own copy), bound to the
  * tab's own sessionStorage, or to none when the browser refuses it.
  */
-async function openTab(backend: FakeBackend, storage: Storage | undefined) {
+async function openTab(
+  backend: FakeBackend,
+  storage: Storage | undefined,
+  { onAuthChange }: TabOptions = {},
+) {
   vi.resetModules()
   vi.stubGlobal('sessionStorage', storage)
   let modules
@@ -150,16 +166,18 @@ async function openTab(backend: FakeBackend, storage: Storage | undefined) {
       import('./AuthProvider'),
       import('../../hooks/useAuth'),
       import('../../api/client'),
+      import('../../api/tokenStorage'),
     ])
   } finally {
     vi.unstubAllGlobals()
   }
-  const [{ AuthProvider }, { useAuth }, { apiClient }] = modules
+  const [{ AuthProvider }, { useAuth }, { apiClient }, tokenStorage] = modules
   const sent: unknown[] = []
   apiClient.defaults.adapter = backend.adapter(sent)
 
   function Probe() {
     const auth = useAuth()
+    useEffect(() => onAuthChange?.(auth, tokenStorage), [auth])
     return (
       <div>
         <p>status: {auth.status}</p>
@@ -430,6 +448,50 @@ describe('per-tab sessions when sessionStorage starts failing while signed in', 
     storage.fail.read = false
     const reloaded = await openTab(backend, storage)
     expect(reloaded.view.getByText('status: anonymous')).toBeInTheDocument()
+  })
+
+  it('signs the tab out when the session can no longer be read in the same render that signed it in', async () => {
+    const backend = backendWithAccounts()
+    const storage = new FlakyTabStorage()
+    // A page shown on sign-in reads the token in its effect, which runs before the AuthProvider's effects.
+    const tab = await openTab(backend, storage, {
+      onAuthChange: (auth, tokenStorage) => {
+        if (auth.status === 'authenticated' && !storage.fail.read) {
+          storage.fail.read = true
+          tokenStorage.getStoredToken()
+        }
+      },
+    })
+
+    fireEvent.click(tab.view.getByRole('button', { name: `Sign in as ${normalUser.name}` }))
+
+    expect(await tab.view.findByText('expired: true')).toBeInTheDocument()
+    expect(tab.view.getByText('status: anonymous')).toBeInTheDocument()
+    expect(await tab.request()).toBeUndefined()
+  })
+
+  it('keeps a sign-out a sign-out when the storage then fails to read in the same render', async () => {
+    const backend = backendWithAccounts()
+    const storage = new FlakyTabStorage()
+    let armed = false
+    const tab = await openTab(backend, storage, {
+      onAuthChange: (auth, tokenStorage) => {
+        if (armed && auth.status === 'anonymous') {
+          armed = false
+          storage.fail.read = true
+          tokenStorage.getStoredToken()
+        }
+      },
+    })
+    await tab.signIn(normalUser)
+    armed = true
+
+    tab.signOut()
+
+    expect(storage.fail.read).toBe(true)
+    expect(tab.view.getByText('status: anonymous')).toBeInTheDocument()
+    // Signed out by the user, not expired: the failed read found no session to end.
+    expect(tab.view.getByText('expired: false')).toBeInTheDocument()
   })
 
   it('signs out at once when the storage refuses every change, and removes the stored token once it works again', async () => {

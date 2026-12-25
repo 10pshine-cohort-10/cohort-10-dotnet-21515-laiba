@@ -39,10 +39,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Counts sessions: it changes whenever this tab's session ends or another one starts, so a response to a
   // request made for an earlier session can never end the current one.
   const sessionGeneration = useRef(0)
+  // Whether this tab has a session, for the storage-lost handler below. Set together with every change of the
+  // session, not in an effect: until effects run, a ref synced in one would still describe the previous
+  // session, and the storage can fail in that time (for example, in a page's effect during the same render).
+  const hasSession = useRef(session !== null)
 
   const endSession = useCallback(
     (reason: Exclude<EndReason, null>) => {
       sessionGeneration.current += 1
+      hasSession.current = false
       clearStoredToken()
       setSession(null)
       setEndReason(reason)
@@ -83,10 +88,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // When this tab's storage stops being readable the token is gone: requests would go out without it, so the
   // tab must not keep looking signed in. Only a session that exists can end.
-  const hasSession = useRef(session !== null)
-  useEffect(() => {
-    hasSession.current = session !== null
-  }, [session])
   useEffect(() => {
     setStorageLostHandler(() => {
       if (hasSession.current) {
@@ -124,6 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       storeToken(token.accessToken, token.expiresAtUtc)
       queryClient.setQueryData(authKeys.me, user)
       setEndReason(null)
+      hasSession.current = true
       setSession({ accessToken: token.accessToken, expiresAt: Date.parse(token.expiresAtUtc) })
     },
     [queryClient],
@@ -186,6 +188,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const renewSession = useCallback(
     (token: LoginResponse) => {
       storeToken(token.accessToken, token.expiresAtUtc)
+      hasSession.current = true
       setSession({ accessToken: token.accessToken, expiresAt: Date.parse(token.expiresAtUtc) })
       void queryClient.invalidateQueries({ queryKey: authKeys.me })
     },
