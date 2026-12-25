@@ -248,6 +248,8 @@ describe('AdminDashboardPage', () => {
       .slice(1)
     expect(within(rows[0]).getByText(busiest.name)).toBeInTheDocument()
     expect(within(panel).getByText('Tasks per team member, busiest first')).toBeInTheDocument()
+    expect(await figure('Team members: 150')).toBeInTheDocument()
+    expect(screen.queryByText(/could not be loaded/)).not.toBeInTheDocument()
     expect(get).toHaveBeenCalledWith('/api/users', {
       params: { role: 'User', page: 2, pageSize: 100 },
     })
@@ -266,6 +268,73 @@ describe('AdminDashboardPage', () => {
     ).toBeInTheDocument()
     const userPages = get.mock.calls.filter(([url]) => url === '/api/users')
     expect(userPages).toHaveLength(10)
+  })
+
+  it('counts and ranks only the accounts that can be assigned tasks, never an Admin', async () => {
+    const { members } = manyMembers(3)
+    const everyone: UserSummary[] = [adminUser, ...members]
+    const get = mockApi({
+      // As the API does: role=User leaves out every Admin.
+      users: ({ role }) =>
+        paged(role === 'User' ? everyone.filter((user) => user.role === 'User') : everyone),
+      tasks: () =>
+        paged([
+          makeTask({
+            id: 'd0000000-0000-4000-8000-000000000201',
+            assignedToUserId: adminUser.id,
+            assignedToName: adminUser.name,
+          }),
+        ]),
+    })
+    renderDashboard()
+
+    expect(await figure('Team members: 3')).toBeInTheDocument()
+    const panel = screen.getByRole('region', { name: 'Team workload' })
+    const table = await within(panel).findByRole('table')
+    expect(within(table).queryByText(adminUser.name)).not.toBeInTheDocument()
+    expect(within(table).getAllByRole('row').slice(1)).toHaveLength(3)
+    for (const [url, config] of get.mock.calls) {
+      if (url === '/api/users') {
+        expect(config).toEqual({ params: expect.objectContaining({ role: 'User' }) })
+      }
+    }
+  })
+
+  it('counts and ranks the same loaded members, and says so, when a later page of members fails', async () => {
+    const { members, pages } = manyMembers(150)
+    const onPageTwo = members[120]
+    mockApi({
+      users: (query) => {
+        if (query.page === 2) {
+          throw new ApiError({ status: 500, message: 'Something went wrong on our side.' })
+        }
+        return pages(query)
+      },
+      tasks: () =>
+        paged([
+          makeTask({
+            id: 'd0000000-0000-4000-8000-000000000301',
+            assignedToUserId: onPageTwo.id,
+            assignedToName: onPageTwo.name,
+          }),
+        ]),
+    })
+    renderDashboard()
+
+    // The count is the 100 members that loaded, not the 150 the API reported: the same ones ranked below.
+    expect(await figure('Team members: 100')).toBeInTheDocument()
+    expect(screen.getByText('Loaded so far; 50 could not be loaded')).toBeInTheDocument()
+    const panel = screen.getByRole('region', { name: 'Team workload' })
+    expect(
+      within(panel).getByText(
+        'Tasks per team member, busiest first, among the 100 members that loaded',
+      ),
+    ).toBeInTheDocument()
+    expect(within(panel).getByRole('status')).toHaveTextContent(
+      'Some team members could not be loaded',
+    )
+    expect(within(panel).queryByText(onPageTwo.name)).not.toBeInTheDocument()
+    expect(within(await within(panel).findByRole('table')).getAllByRole('row')).toHaveLength(7)
   })
 
   it('says when the figures cover only part of the tasks', async () => {

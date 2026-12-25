@@ -1,10 +1,12 @@
-import { fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { apiClient } from '../api/client'
 import { ApiError } from '../api/errors'
 import { categories, ok } from '../test/mockApi'
 import { adminUser, makeTask, renderWithProviders } from '../test/renderWithProviders'
 import type { PagedResult } from '../types/api'
 import type { Task, TaskQuery } from '../types/task'
+import { taskKeys } from '../features/tasks/queryKeys'
+import { parseTaskQuery } from '../features/tasks/taskSearchParams'
 import { AdminTasksPage } from './AdminTasksPage'
 
 function page(items: Task[], overrides: Partial<PagedResult<Task>> = {}): PagedResult<Task> {
@@ -110,6 +112,36 @@ describe('AdminTasksPage', () => {
     expect(await screen.findByText('Task on page 2')).toBeInTheDocument()
     expect(router.state.location.search).toBe('?page=2')
     expect(screen.getByText('Page 2 of 3')).toBeInTheDocument()
+  })
+
+  it('keeps the filters of the page Back returns to when it moves that page back into range', async () => {
+    let completedPages = 10
+    mockGet(({ page: requested, status }) =>
+      status === 'Completed'
+        ? page([makeTask({ title: `Completed task ${requested}`, status: 'Completed' })], {
+            page: requested,
+            totalCount: completedPages * 20,
+            totalPages: completedPages,
+          })
+        : page([makeTask({ title: 'Pending task' })]),
+    )
+    const { router, queryClient } = renderTasksPage('/admin/tasks?status=Completed&page=9')
+    await screen.findByText('Completed task 9')
+    await act(() => router.navigate('/admin/tasks?status=Pending'))
+    await screen.findByText('Pending task')
+    // Meanwhile most completed tasks were deleted: the cached page 9 now lies past the last page, so the list
+    // corrects the page in the same render that Back produces.
+    completedPages = 2
+    queryClient.setQueryData(
+      taskKeys.list(parseTaskQuery(new URLSearchParams('status=Completed&page=9'))),
+      page([], { page: 9, totalCount: 40, totalPages: 2 }),
+    )
+
+    await act(() => router.navigate(-1))
+
+    await vi.waitFor(() => expect(router.state.location.search).toBe('?status=Completed&page=2'))
+    expect(await screen.findByText('Completed task 2')).toBeInTheDocument()
+    expect(screen.getByLabelText('Status')).toHaveValue('Completed')
   })
 
   it('shows an empty state when there are no tasks', async () => {

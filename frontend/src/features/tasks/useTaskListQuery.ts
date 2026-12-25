@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { parseTaskQuery, toSearchParams, updateTaskQuery } from './taskSearchParams'
 
@@ -14,9 +14,10 @@ export function useTaskListQuery() {
 
   // The newest URL query, including a change written but not yet rendered. setSearchParams' own "current"
   // value is the one from the render that created it, so a delayed search started before a filter change would
-  // otherwise be applied to the old URL and undo that change.
+  // otherwise be applied to the old URL and undo that change. A layout effect, so it is up to date before any
+  // child's effect runs: after Back/Forward the task list may correct its page in the same commit.
   const latest = useRef(searchParams)
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = searchParams
   }, [searchParams])
 

@@ -1,6 +1,7 @@
 import { ArrowRight, ClipboardList, Plus, UserPlus, Users } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
+import { Alert } from '../components/ui/Alert'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
 import { buttonClasses } from '../components/ui/styles'
@@ -78,15 +79,27 @@ export function AdminDashboardPage() {
   } else {
     const { summary } = stats
     const statusLink = (status: string) => `${paths.admin.tasks}?status=${status}`
-    const memberCount = members.data?.totalCount
-    const workloadRows = members.data
-      ? teamWorkload(members.data.items, stats.workloads).slice(0, WORKLOAD_ROWS)
+    // The count and the ranking both describe the one list of assignable accounts (role User).
+    const directory = members.data
+    const partial = directory !== undefined && !directory.complete
+    // With pages missing, only the accounts that loaded are counted: the same ones the ranking covers.
+    const memberCount = directory ? (partial ? directory.items.length : directory.totalCount) : 0
+    const workloadRows = directory
+      ? teamWorkload(directory.items, stats.workloads).slice(0, WORKLOAD_ROWS)
       : []
-    // The ranking covers every member the list loaded; say so when there are more than it can load.
-    const workloadDescription =
-      members.data && members.data.totalCount > members.data.items.length
-        ? `Tasks per team member, busiest first, among the first ${members.data.items.length.toLocaleString()} of ${members.data.totalCount.toLocaleString()} members`
-        : 'Tasks per team member, busiest first'
+    let workloadDescription = 'Tasks per team member, busiest first'
+    if (partial) {
+      workloadDescription = `Tasks per team member, busiest first, among the ${directory.items.length.toLocaleString()} members that loaded`
+    } else if (directory && directory.totalCount > directory.items.length) {
+      // Complete up to the page limit: there are more members than the list reads.
+      workloadDescription = `Tasks per team member, busiest first, among the first ${directory.items.length.toLocaleString()} of ${directory.totalCount.toLocaleString()} members`
+    }
+    let memberDescription = 'Accounts that can be assigned tasks'
+    if (members.isPending) {
+      memberDescription = 'Loading…'
+    } else if (partial) {
+      memberDescription = `Loaded so far; ${(directory.totalCount - directory.items.length).toLocaleString()} could not be loaded`
+    }
 
     content = (
       <div className="flex flex-col gap-6">
@@ -107,10 +120,10 @@ export function AdminDashboardPage() {
           ) : (
             <StatCard
               label="Team members"
-              value={memberCount ?? 0}
+              value={memberCount}
               icon={Users}
               tone="primary"
-              description={members.isPending ? 'Loading…' : 'Accounts that can be assigned tasks'}
+              description={memberDescription}
               to={paths.admin.team}
               linkLabel="View team members"
             />
@@ -215,6 +228,12 @@ export function AdminDashboardPage() {
               onRetry={() => void members.refetch()}
               retrying={members.isFetching}
             />
+          )}
+          {partial && (
+            <Alert tone="info" className="m-5 mb-0">
+              Some team members could not be loaded, so they are missing from this ranking and from
+              the member count. Reload the page to try again.
+            </Alert>
           )}
           {members.data &&
             (workloadRows.length > 0 ? (

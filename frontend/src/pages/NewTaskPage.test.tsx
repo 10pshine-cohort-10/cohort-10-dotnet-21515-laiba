@@ -113,6 +113,7 @@ describe('NewTaskPage', () => {
       within(assignee).getByRole('option', { name: `${last.name} (${last.email})` }),
     ).toBeInTheDocument()
     expect(screen.queryByText(/Showing the first/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/could not be loaded/)).not.toBeInTheDocument()
     fill('Title', 'Plan sprint')
     fill('Category', categories[0].id)
     fill('Assignee', last.id)
@@ -124,6 +125,56 @@ describe('NewTaskPage', () => {
         expect.objectContaining({ assignedToUserId: last.id }),
       ),
     )
+  })
+
+  it('keeps the users that loaded, and says some may be missing, when a later page fails', async () => {
+    const members: UserSummary[] = Array.from({ length: 150 }, (_, index) => ({
+      id: `e0000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+      name: `Member ${index + 1}`,
+      email: `member${index + 1}@example.com`,
+      role: 'User',
+    }))
+    const get = vi.spyOn(apiClient, 'get').mockImplementation(async (url, config) => {
+      if (url === '/api/categories') return ok(categories)
+      if (url === '/api/users') {
+        const { page, pageSize } = config?.params as UserQuery
+        if (page === 2) {
+          throw new ApiError({ status: 500, message: 'Something went wrong on our side.' })
+        }
+        return ok({
+          items: members.slice(0, pageSize),
+          page,
+          pageSize,
+          totalCount: members.length,
+          totalPages: 2,
+        })
+      }
+      throw new Error(`Unexpected GET ${url}`)
+    })
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue(ok(makeTask()))
+    renderNewTaskPage()
+
+    const assignee = await screen.findByLabelText('Assignee')
+    expect(assignee).toBeEnabled()
+    expect(within(assignee).getAllByRole('option')).toHaveLength(101)
+    expect(
+      screen.getByText(
+        'Some users could not be loaded, so only 100 of 150 are listed and some accounts may be missing.',
+      ),
+    ).toBeInTheDocument()
+    fill('Title', 'Plan sprint')
+    fill('Category', categories[0].id)
+    fill('Assignee', members[99].id)
+    fireEvent.click(screen.getByRole('button', { name: 'Create task' }))
+
+    await vi.waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        '/api/tasks',
+        expect.objectContaining({ assignedToUserId: members[99].id }),
+      ),
+    )
+    // Each page is read once: the failed page is not requested again.
+    expect(get.mock.calls.filter(([url]) => url === '/api/users')).toHaveLength(2)
   })
 
   it('shows server validation errors beside their fields', async () => {

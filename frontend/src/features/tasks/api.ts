@@ -22,11 +22,20 @@ export const OVERVIEW_MAX_PAGES = 10
  */
 export const ASSIGNABLE_MAX_PAGES = 10
 
-/** Every account that can be assigned tasks (up to the limit), for the assignee select and team workload. */
+/**
+ * The accounts that can be assigned tasks (role User, the backend's rule for an assignee), for the assignee
+ * select and the team workload. Both use this one list, so they always cover the same accounts.
+ */
 export interface AssignableUsers {
+  /** The accounts that loaded. */
   items: UserSummary[]
-  /** All assignable accounts; more than `items.length` when the limit was reached. */
+  /** All assignable accounts; more than `items.length` when the limit was reached or a page failed. */
   totalCount: number
+  /**
+   * False when a page after the first failed to load: `items` holds the pages that did load, so some accounts
+   * are missing. (When the first page fails, nothing is usable and the request fails as a whole.)
+   */
+  complete: boolean
 }
 
 /** Every task the signed-in user can see (up to the limit), for the dashboards' figures. */
@@ -43,30 +52,53 @@ async function fetchTasks(query: TaskQuery): Promise<PagedResult<Task>> {
   return data
 }
 
+interface LoadedPages<T> {
+  /** The items of every page that loaded, in page order. */
+  items: T[]
+  totalCount: number
+  /** Why pages after the first failed; empty when every page loaded. */
+  failures: unknown[]
+}
+
 /**
- * Reads a list page by page, up to `maxPages` pages: the first page says how many there are, and the rest are
- * read together.
+ * Reads a list page by page, up to `maxPages` pages, once each: the first page says how many there are, and
+ * the rest are read together. A later page that fails does not discard the pages that loaded; the caller
+ * decides whether a partial list is usable. A failed first page fails the whole read.
  */
 async function fetchPages<T>(
   page: (number: number) => Promise<PagedResult<T>>,
   maxPages: number,
-): Promise<{ items: T[]; totalCount: number }> {
+): Promise<LoadedPages<T>> {
   const first = await page(1)
   const pageCount = Math.min(first.totalPages, maxPages)
-  const rest = await Promise.all(
+  const rest = await Promise.allSettled(
     Array.from({ length: Math.max(pageCount - 1, 0) }, (_, index) => page(index + 2)),
   )
+  const loaded = [first]
+  const failures: unknown[] = []
+  for (const result of rest) {
+    if (result.status === 'fulfilled') {
+      loaded.push(result.value)
+    } else {
+      failures.push(result.reason)
+    }
+  }
   return {
-    items: [first, ...rest].flatMap((result) => result.items),
+    items: loaded.flatMap((result) => result.items),
     totalCount: first.totalCount,
+    failures,
   }
 }
 
 async function fetchTaskOverview(): Promise<TaskOverview> {
-  const { items, totalCount } = await fetchPages(
+  const { items, totalCount, failures } = await fetchPages(
     (number) => fetchTasks({ page: number, pageSize: MAX_PAGE_SIZE }),
     OVERVIEW_MAX_PAGES,
   )
+  // The figures would be wrong with tasks missing from the middle, so the overview is all or nothing.
+  if (failures.length > 0) {
+    throw failures[0]
+  }
   return { tasks: items, totalCount }
 }
 
@@ -82,13 +114,14 @@ async function fetchCategories(): Promise<Category[]> {
 
 async function fetchAssignableUsers(): Promise<AssignableUsers> {
   // role=User is exactly the set of accounts the backend accepts as an assignee.
-  const { items, totalCount } = await fetchPages(
+  const { items, totalCount, failures } = await fetchPages(
     (number) => fetchUsers({ role: 'User', page: number, pageSize: MAX_PAGE_SIZE }),
     ASSIGNABLE_MAX_PAGES,
   )
   // An account registered while the pages were read can shift another onto the next page: list each once.
   const unique = [...new Map(items.map((user) => [user.id, user])).values()]
-  return { items: unique, totalCount }
+  // A partial list still lets an Admin assign the accounts that loaded; its users say it is incomplete.
+  return { items: unique, totalCount, complete: failures.length === 0 }
 }
 
 async function fetchUsers(query: UserQuery): Promise<PagedResult<UserSummary>> {

@@ -133,6 +133,8 @@ function TaskFormFields({
   let assigneeHint = 'Only accounts with the User role can be assigned.'
   if (assignees.isError) {
     assigneeHint = 'Users could not be loaded, so the assignee cannot be changed right now.'
+  } else if (assignees.data && !assignees.data.complete) {
+    assigneeHint = `Some users could not be loaded, so only ${assignees.data.items.length} of ${assignees.data.totalCount} are listed and some accounts may be missing.`
   } else if (assignees.data && assignees.data.totalCount > assignees.data.items.length) {
     assigneeHint = `Showing the first ${assignees.data.items.length} of ${assignees.data.totalCount} users.`
   }
