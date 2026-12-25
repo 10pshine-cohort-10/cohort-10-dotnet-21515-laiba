@@ -15,6 +15,46 @@ function renderNewTaskPage(initialEntry = '/admin/tasks/new') {
   })
 }
 
+/**
+ * Answers GET /api/categories, and GET /api/users with `count` User accounts ("Member 1" to "Member <count>"),
+ * 100 per page as the API serves them; `failingPage` fails with a server error.
+ */
+function mockMembers(count: number, failingPage?: number) {
+  const members: UserSummary[] = Array.from({ length: count }, (_, index) => ({
+    id: `e0000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    name: `Member ${index + 1}`,
+    email: `member${index + 1}@example.com`,
+    role: 'User',
+  }))
+  const get = vi.spyOn(apiClient, 'get').mockImplementation(async (url, config) => {
+    if (url === '/api/categories') return ok(categories)
+    if (url === '/api/users') {
+      const { page, pageSize } = config?.params as UserQuery
+      if (page === failingPage) {
+        throw new ApiError({ status: 500, message: 'Something went wrong on our side.' })
+      }
+      const result: PagedResult<UserSummary> = {
+        items: members.slice((page - 1) * pageSize, page * pageSize),
+        page,
+        pageSize,
+        totalCount: count,
+        totalPages: Math.ceil(count / pageSize),
+      }
+      return ok(result)
+    }
+    throw new Error(`Unexpected GET ${url}`)
+  })
+  const userRequests = () => get.mock.calls.filter(([url]) => url === '/api/users').length
+  return { members, userRequests }
+}
+
+const decisionNeeded = 'Choose an assignee, or confirm that the task should be created unassigned.'
+
+function fillRequired() {
+  fill('Title', 'Plan sprint')
+  fill('Category', categories[0].id)
+}
+
 function fill(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label, { exact: false }), { target: { value } })
 }
@@ -175,6 +215,8 @@ describe('NewTaskPage', () => {
     )
     // Each page is read once: the failed page is not requested again.
     expect(get.mock.calls.filter(([url]) => url === '/api/users')).toHaveLength(2)
+    // Nobody was handed over, so there is no decision to ask for: only the general warning.
+    expect(screen.queryByRole('button', { name: 'Create unassigned' })).not.toBeInTheDocument()
   })
 
   it('shows server validation errors beside their fields', async () => {
@@ -231,5 +273,166 @@ describe('NewTaskPage', () => {
     renderNewTaskPage('/admin/tasks/new?assignee=a0000000-0000-4000-8000-000000000099')
 
     expect(await screen.findByLabelText('Assignee')).toHaveValue('')
+  })
+
+  describe('a member handed over by "Assign task"', () => {
+    it('is assigned without asking when on the first page', async () => {
+      const { members } = mockMembers(150)
+      const post = vi.spyOn(apiClient, 'post').mockResolvedValue(ok(makeTask()))
+      renderNewTaskPage(`/admin/tasks/new?assignee=${members[4].id}`)
+
+      expect(await screen.findByLabelText('Assignee')).toHaveValue(members[4].id)
+      fillRequired()
+      fireEvent.click(screen.getByRole('button', { name: 'Create task' }))
+
+      await vi.waitFor(() =>
+        expect(post).toHaveBeenCalledWith(
+          '/api/tasks',
+          expect.objectContaining({ assignedToUserId: members[4].id }),
+        ),
+      )
+    })
+
+    it('is assigned without asking when on a later page that loaded', async () => {
+      const { members, userRequests } = mockMembers(150)
+      const post = vi.spyOn(apiClient, 'post').mockResolvedValue(ok(makeTask()))
+      renderNewTaskPage(`/admin/tasks/new?assignee=${members[149].id}`)
+
+      expect(await screen.findByLabelText('Assignee')).toHaveValue(members[149].id)
+      expect(screen.queryByRole('button', { name: 'Create unassigned' })).not.toBeInTheDocument()
+      fillRequired()
+      fireEvent.click(screen.getByRole('button', { name: 'Create task' }))
+
+      await vi.waitFor(() =>
+        expect(post).toHaveBeenCalledWith(
+          '/api/tasks',
+          expect.objectContaining({ assignedToUserId: members[149].id }),
+        ),
+      )
+      expect(userRequests()).toBe(2)
+    })
+
+    it('is not dropped silently when beyond the 10-page limit: saving waits for a decision', async () => {
+      const { members, userRequests } = mockMembers(1050)
+      const post = vi.spyOn(apiClient, 'post').mockResolvedValue(ok(makeTask()))
+      renderNewTaskPage(`/admin/tasks/new?assignee=${members[1049].id}`)
+
+      expect(await screen.findByLabelText('Assignee')).toHaveValue('')
+      expect(
+        screen.getByText(
+          'The team member chosen for this task could not be found among the users that loaded, so they cannot be verified. The task is currently unassigned: choose an assignee, or confirm that it should be created unassigned.',
+        ),
+      ).toBeInTheDocument()
+      // The general hint about the limit stays beside the select.
+      expect(screen.getByText('Showing the first 1000 of 1050 users.')).toBeInTheDocument()
+      fillRequired()
+      fireEvent.click(screen.getByRole('button', { name: 'Create task' }))
+
+      expect(await screen.findByText(decisionNeeded)).toBeInTheDocument()
+      expect(screen.getByLabelText('Assignee')).toHaveFocus()
+      expect(post).not.toHaveBeenCalled()
+      expect(userRequests()).toBe(10)
+    })
+
+    it('is not dropped silently when on a page that failed: saving waits for a decision', async () => {
+      const { members, userRequests } = mockMembers(150, 2)
+      const post = vi.spyOn(apiClient, 'post').mockResolvedValue(ok(makeTask()))
+      renderNewTaskPage(`/admin/tasks/new?assignee=${members[119].id}`)
+
+      expect(await screen.findByLabelText('Assignee')).toHaveValue('')
+      expect(
+        screen.getByText(
+          /could not be found among the users that loaded, so they cannot be verified/,
+        ),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          'Some users could not be loaded, so only 100 of 150 are listed and some accounts may be missing.',
+        ),
+      ).toBeInTheDocument()
+      fillRequired()
+      fireEvent.click(screen.getByRole('button', { name: 'Create task' }))
+
+      expect(await screen.findByText(decisionNeeded)).toBeInTheDocument()
+      expect(post).not.toHaveBeenCalled()
+      expect(userRequests()).toBe(2)
+    })
+
+    it('is not dropped silently when no users could be loaded', async () => {
+      const { members } = mockMembers(150, 1)
+      const post = vi.spyOn(apiClient, 'post').mockResolvedValue(ok(makeTask()))
+      renderNewTaskPage(`/admin/tasks/new?assignee=${members[0].id}`)
+
+      expect(
+        await screen.findByText(/The team member chosen for this task could not be loaded/),
+      ).toBeInTheDocument()
+      fillRequired()
+      fireEvent.click(screen.getByRole('button', { name: 'Create task' }))
+
+      expect(await screen.findByText(decisionNeeded)).toBeInTheDocument()
+      expect(post).not.toHaveBeenCalled()
+    })
+
+    it('says so, and still asks, when every user loaded and the account is not one of them', async () => {
+      mockGet()
+      const post = vi.spyOn(apiClient, 'post').mockResolvedValue(ok(makeTask()))
+      renderNewTaskPage('/admin/tasks/new?assignee=a0000000-0000-4000-8000-000000000099')
+
+      expect(
+        await screen.findByText(
+          /The team member chosen for this task is not an account that can be assigned tasks/,
+        ),
+      ).toBeInTheDocument()
+      fillRequired()
+      fireEvent.click(screen.getByRole('button', { name: 'Create task' }))
+
+      expect(await screen.findByText(decisionNeeded)).toBeInTheDocument()
+      expect(post).not.toHaveBeenCalled()
+    })
+
+    it('can be replaced by choosing another member', async () => {
+      const { members } = mockMembers(150, 2)
+      const post = vi.spyOn(apiClient, 'post').mockResolvedValue(ok(makeTask()))
+      renderNewTaskPage(`/admin/tasks/new?assignee=${members[119].id}`)
+
+      await screen.findByLabelText('Assignee')
+      fillRequired()
+      fireEvent.click(screen.getByRole('button', { name: 'Create task' }))
+      await screen.findByText(decisionNeeded)
+      fill('Assignee', members[7].id)
+
+      expect(screen.queryByText(decisionNeeded)).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Create unassigned' })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Create task' }))
+      await vi.waitFor(() =>
+        expect(post).toHaveBeenCalledWith(
+          '/api/tasks',
+          expect.objectContaining({ assignedToUserId: members[7].id }),
+        ),
+      )
+    })
+
+    it('is left unassigned only once the admin confirms it', async () => {
+      const { members } = mockMembers(150, 2)
+      const post = vi.spyOn(apiClient, 'post').mockResolvedValue(ok(makeTask()))
+      renderNewTaskPage(`/admin/tasks/new?assignee=${members[119].id}`)
+
+      await screen.findByLabelText('Assignee')
+      fillRequired()
+      fireEvent.click(screen.getByRole('button', { name: 'Create task' }))
+      await screen.findByText(decisionNeeded)
+      fireEvent.click(screen.getByRole('button', { name: 'Create unassigned' }))
+
+      expect(screen.queryByText(decisionNeeded)).not.toBeInTheDocument()
+      expect(screen.queryByText(/The team member chosen/)).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Create task' }))
+      await vi.waitFor(() =>
+        expect(post).toHaveBeenCalledWith(
+          '/api/tasks',
+          expect.objectContaining({ assignedToUserId: null }),
+        ),
+      )
+      expect(post).toHaveBeenCalledTimes(1)
+    })
   })
 })

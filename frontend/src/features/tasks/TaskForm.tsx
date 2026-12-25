@@ -79,6 +79,15 @@ function TaskFormFields({
   assignees,
 }: TaskFormFieldsProps) {
   const [formErrors, setFormErrors] = useState<string[]>([])
+  // The account handed over by "Assign task" (new tasks only), when it is not among the users that loaded.
+  // There is no API to look an account up by id, so it cannot be verified or shown; rather than quietly
+  // creating the task unassigned, the admin has to choose an assignee or confirm it stays unassigned.
+  const missingRecipient =
+    !task &&
+    defaultAssigneeId !== undefined &&
+    !assignees.data?.items.some((user) => user.id === defaultAssigneeId)
+  const [recipientDecided, setRecipientDecided] = useState(!missingRecipient)
+  const awaitingRecipientDecision = missingRecipient && !recipientDecided
   const originalDueDate = task?.dueDate ?? null
   const schema = useMemo(() => createTaskFormSchema(originalDueDate), [originalDueDate])
 
@@ -86,6 +95,8 @@ function TaskFormFields({
     register,
     handleSubmit,
     setError,
+    clearErrors,
+    setFocus,
     control,
     formState: { errors, isSubmitting },
   } = useForm<TaskFormValues, unknown, TaskFormOutput>({
@@ -94,15 +105,21 @@ function TaskFormFields({
       ? toTaskFormValues(task)
       : {
           ...emptyTaskForm,
-          // Only someone in the list: a select cannot show a value it has no option for.
-          assignedToUserId: assignees.data?.items.some((user) => user.id === defaultAssigneeId)
-            ? (defaultAssigneeId ?? '')
-            : '',
+          // Only someone in the list: a select cannot show a value it has no option for. Anyone else is a
+          // missing recipient, which the form will not submit until the admin decides.
+          assignedToUserId: missingRecipient ? '' : (defaultAssigneeId ?? ''),
         },
   })
 
   const submit = handleSubmit(async (values) => {
     setFormErrors([])
+    if (awaitingRecipientDecision) {
+      setError('assignedToUserId', {
+        message: 'Choose an assignee, or confirm that the task should be created unassigned.',
+      })
+      setFocus('assignedToUserId')
+      return
+    }
     try {
       await onSubmit(toSaveTaskRequest(values))
     } catch (error) {
@@ -137,6 +154,22 @@ function TaskFormFields({
     assigneeHint = `Some users could not be loaded, so only ${assignees.data.items.length} of ${assignees.data.totalCount} are listed and some accounts may be missing.`
   } else if (assignees.data && assignees.data.totalCount > assignees.data.items.length) {
     assigneeHint = `Showing the first ${assignees.data.items.length} of ${assignees.data.totalCount} users.`
+  }
+
+  // Any choice in the select is an explicit decision, including choosing "Unassigned" after someone else.
+  const decideRecipient = () => {
+    setRecipientDecided(true)
+    clearErrors('assignedToUserId')
+  }
+  const assigneeField = register('assignedToUserId', { onChange: decideRecipient })
+
+  let missingRecipientReason =
+    'could not be found among the users that loaded, so they cannot be verified'
+  if (assignees.isError) {
+    missingRecipientReason = 'could not be loaded, so they cannot be verified'
+  } else if (assignees.data?.complete && assignees.data.totalCount <= assignees.data.items.length) {
+    // Every assignable account loaded, so this one cannot be assigned tasks.
+    missingRecipientReason = 'is not an account that can be assigned tasks'
   }
 
   const description = useWatch({ control, name: 'description' })
@@ -205,9 +238,21 @@ function TaskFormFields({
             disabled={assignees.isError}
             hint={assigneeHint}
             error={errors.assignedToUserId?.message}
-            {...register('assignedToUserId')}
+            {...assigneeField}
           />
         </div>
+
+        {awaitingRecipientDecision && (
+          <Alert tone="info">
+            <p>
+              The team member chosen for this task {missingRecipientReason}. The task is currently
+              unassigned: choose an assignee, or confirm that it should be created unassigned.
+            </p>
+            <Button variant="secondary" size="sm" className="mt-2" onClick={decideRecipient}>
+              Create unassigned
+            </Button>
+          </Alert>
+        )}
 
         <div className="flex flex-col-reverse gap-2 border-t border-border pt-6 sm:flex-row sm:justify-end">
           <Button variant="secondary" onClick={onCancel} disabled={isSubmitting}>
