@@ -41,4 +41,46 @@ describe('CategoriesPage', () => {
       `/admin/tasks?categoryId=${study.id}`,
     )
   })
+
+  it('says when the counts cover only the loaded tasks, and labels them so', async () => {
+    vi.spyOn(apiClient, 'get').mockImplementation(async (url, config) => {
+      if (url === '/api/categories') return ok(categories)
+      if (url === '/api/tasks') {
+        const { page } = config?.params as { page: number }
+        const task = makeTask({
+          id: `d0000000-0000-4000-8000-0000000000${String(page).padStart(2, '0')}`,
+          categoryId: work.id,
+        })
+        return ok({ items: [task], page, pageSize: 100, totalCount: 1500, totalPages: 15 })
+      }
+      throw new Error(`Unexpected GET ${url}`)
+    })
+    renderWithProviders(<CategoriesPage />, { user: adminUser, path: '/admin/categories' })
+
+    expect(
+      await screen.findByText(/These figures cover the first 10 of 1,500 tasks/),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Loaded tasks' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Share of loaded tasks' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('columnheader', { name: 'Share of all tasks' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('presents the counts as complete when every task was loaded', async () => {
+    vi.spyOn(apiClient, 'get').mockImplementation(async (url) => {
+      if (url === '/api/categories') return ok(categories)
+      if (url === '/api/tasks') {
+        return ok({ items: [makeTask()], page: 1, pageSize: 100, totalCount: 1, totalPages: 1 })
+      }
+      throw new Error(`Unexpected GET ${url}`)
+    })
+    renderWithProviders(<CategoriesPage />, { user: adminUser, path: '/admin/categories' })
+
+    expect(
+      await screen.findByRole('columnheader', { name: 'Share of all tasks' }),
+    ).toBeInTheDocument()
+    await screen.findByText('100%')
+    expect(screen.queryByText(/These figures cover/)).not.toBeInTheDocument()
+  })
 })

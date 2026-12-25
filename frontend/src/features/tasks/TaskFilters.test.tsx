@@ -57,6 +57,46 @@ describe('TaskFilters', () => {
     expect(searchBox()).toHaveValue('alpha')
   })
 
+  it('drops a search still waiting to be sent when back or forward changes the URL', async () => {
+    const { router } = renderFilters('/tasks?search=alpha')
+    await act(() => router.navigate('/tasks?search=beta'))
+
+    fireEvent.change(searchBox(), { target: { value: 'typed before going back' } })
+    await act(() => router.navigate(-1))
+
+    expect(searchBox()).toHaveValue('alpha')
+    expect(router.state.location.search).toBe('?search=alpha')
+    // The cancelled search must not arrive later and undo the navigation.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)))
+    expect(router.state.location.search).toBe('?search=alpha')
+    expect(searchBox()).toHaveValue('alpha')
+  })
+
+  it('keeps typing after back or forward, and sends the new search', async () => {
+    const { router } = renderFilters('/tasks?search=alpha')
+    await act(() => router.navigate('/tasks?search=beta'))
+    fireEvent.change(searchBox(), { target: { value: 'dropped' } })
+    await act(() => router.navigate(-1))
+
+    fireEvent.change(searchBox(), { target: { value: 'gamma' } })
+
+    await waitFor(() => expect(router.state.location.search).toBe('?search=gamma'))
+    expect(searchBox()).toHaveValue('gamma')
+  })
+
+  it('keeps a filter chosen while a search is still waiting to be sent', async () => {
+    const { router } = renderFilters('/tasks')
+
+    fireEvent.change(searchBox(), { target: { value: 'report' } })
+    fireEvent.change(screen.getByLabelText('Priority'), { target: { value: 'High' } })
+    expect(router.state.location.search).toBe('?priority=High')
+
+    // When the search arrives it is added to the newer filter instead of replacing it.
+    await waitFor(() => expect(router.state.location.search).toBe('?search=report&priority=High'))
+    expect(screen.getByLabelText('Priority')).toHaveValue('High')
+    expect(searchBox()).toHaveValue('report')
+  })
+
   it('empties the box when filters are cleared, even with a search still waiting to be sent', async () => {
     const { router } = renderFilters('/tasks?priority=High')
 

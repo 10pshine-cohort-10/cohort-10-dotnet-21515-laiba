@@ -3,6 +3,8 @@ import { apiClient } from '../api/client'
 import { ApiError } from '../api/errors'
 import { assignableUsers, categories, mockGet, ok } from '../test/mockApi'
 import { makeTask, renderWithProviders } from '../test/renderWithProviders'
+import type { PagedResult } from '../types/api'
+import type { UserQuery, UserSummary } from '../types/user'
 import { NewTaskPage } from './NewTaskPage'
 
 function renderNewTaskPage(initialEntry = '/admin/tasks/new') {
@@ -77,6 +79,51 @@ describe('NewTaskPage', () => {
       assignedToUserId: assignableUsers[1].id,
     })
     expect(router.state.location.pathname).toBe(`/admin/tasks/${created.id}`)
+  })
+
+  it('offers and assigns members beyond the first page of 100 accounts', async () => {
+    const members: UserSummary[] = Array.from({ length: 150 }, (_, index) => ({
+      id: `e0000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+      name: `Member ${index + 1}`,
+      email: `member${index + 1}@example.com`,
+      role: 'User',
+    }))
+    vi.spyOn(apiClient, 'get').mockImplementation(async (url, config) => {
+      if (url === '/api/categories') return ok(categories)
+      if (url === '/api/users') {
+        const { page, pageSize } = config?.params as UserQuery
+        const result: PagedResult<UserSummary> = {
+          items: members.slice((page - 1) * pageSize, page * pageSize),
+          page,
+          pageSize,
+          totalCount: members.length,
+          totalPages: Math.ceil(members.length / pageSize),
+        }
+        return ok(result)
+      }
+      throw new Error(`Unexpected GET ${url}`)
+    })
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue(ok(makeTask()))
+    renderNewTaskPage()
+    const last = members[149]
+
+    const assignee = await screen.findByLabelText('Assignee')
+    expect(within(assignee).getAllByRole('option')).toHaveLength(151)
+    expect(
+      within(assignee).getByRole('option', { name: `${last.name} (${last.email})` }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Showing the first/)).not.toBeInTheDocument()
+    fill('Title', 'Plan sprint')
+    fill('Category', categories[0].id)
+    fill('Assignee', last.id)
+    fireEvent.click(screen.getByRole('button', { name: 'Create task' }))
+
+    await vi.waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        '/api/tasks',
+        expect.objectContaining({ assignedToUserId: last.id }),
+      ),
+    )
   })
 
   it('shows server validation errors beside their fields', async () => {

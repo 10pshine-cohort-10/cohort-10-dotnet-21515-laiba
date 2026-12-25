@@ -9,8 +9,8 @@ import {
 export const DEFAULT_PAGE_SIZE = 20
 export const SEARCH_MAX_LENGTH = 200
 
-// The backend's PaginationQuery.MaxPage (int.MaxValue / MaxPageSize).
-const MAX_PAGE = 21_474_836
+// The backend's PaginationQuery.MaxPage (int.MaxValue / MaxPageSize), for every paged list.
+export const MAX_PAGE = 21_474_836
 const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export type TaskFilterName = 'status' | 'priority' | 'categoryId'
@@ -19,7 +19,8 @@ function isOneOf<T extends string>(values: readonly T[], value: string | null): 
   return value !== null && (values as readonly string[]).includes(value)
 }
 
-function parsePage(value: string | null): number {
+/** A page number from the URL, or 1 when the backend would reject it (not a whole number, or out of range). */
+export function parsePage(value: string | null): number {
   const page = Number(value)
   return Number.isInteger(page) && page >= 1 && page <= MAX_PAGE ? page : 1
 }

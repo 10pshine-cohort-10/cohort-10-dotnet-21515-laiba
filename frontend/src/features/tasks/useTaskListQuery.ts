@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { parseTaskQuery, toSearchParams, updateTaskQuery } from './taskSearchParams'
 
@@ -12,13 +12,21 @@ export function useTaskListQuery() {
   const [searchParams, setSearchParams] = useSearchParams()
   const query = useMemo(() => parseTaskQuery(searchParams), [searchParams])
 
-  // Each change starts from the URL as it is now, so a delayed search never undoes a newer filter change.
+  // The newest URL query, including a change written but not yet rendered. setSearchParams' own "current"
+  // value is the one from the render that created it, so a delayed search started before a filter change would
+  // otherwise be applied to the old URL and undo that change.
+  const latest = useRef(searchParams)
+  useEffect(() => {
+    latest.current = searchParams
+  }, [searchParams])
+
+  // Each change starts from the newest URL, so a delayed search never undoes a newer filter change.
   const apply = useCallback(
-    (change: QueryChange, options?: { replace?: boolean }) =>
-      setSearchParams(
-        (current) => toSearchParams(updateTaskQuery(parseTaskQuery(current), change)),
-        options,
-      ),
+    (change: QueryChange, options?: { replace?: boolean }) => {
+      const next = toSearchParams(updateTaskQuery(parseTaskQuery(latest.current), change))
+      latest.current = next
+      setSearchParams(next, options)
+    },
     [setSearchParams],
   )
 

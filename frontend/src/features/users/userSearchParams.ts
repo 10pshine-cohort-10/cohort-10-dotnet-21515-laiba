@@ -1,4 +1,5 @@
 import { ROLES, type Role, type UserQuery } from '../../types/user'
+import { parsePage } from '../tasks/taskSearchParams'
 
 export const USERS_PAGE_SIZE = 20
 
@@ -11,11 +12,11 @@ function isRole(value: string | null): value is Role {
 
 /** Reads a user list's query from the URL, ignoring anything the backend would reject. */
 export function parseUserQuery(params: URLSearchParams): UserQuery {
-  const page = Number(params.get('page'))
   const role = params.get('role')
   const search = (params.get('search') ?? '').trim().slice(0, SEARCH_MAX_LENGTH)
   return {
-    page: Number.isInteger(page) && page >= 1 ? page : 1,
+    // The same page rule as the task list: the backend validates both with PaginationQuery.
+    page: parsePage(params.get('page')),
     pageSize: USERS_PAGE_SIZE,
     ...(isRole(role) ? { role } : {}),
     ...(search ? { search } : {}),

@@ -82,6 +82,11 @@ export function AdminDashboardPage() {
     const workloadRows = members.data
       ? teamWorkload(members.data.items, stats.workloads).slice(0, WORKLOAD_ROWS)
       : []
+    // The ranking covers every member the list loaded; say so when there are more than it can load.
+    const workloadDescription =
+      members.data && members.data.totalCount > members.data.items.length
+        ? `Tasks per team member, busiest first, among the first ${members.data.items.length.toLocaleString()} of ${members.data.totalCount.toLocaleString()} members`
+        : 'Tasks per team member, busiest first'
 
     content = (
       <div className="flex flex-col gap-6">
@@ -196,7 +201,7 @@ export function AdminDashboardPage() {
 
         <Panel
           title="Team workload"
-          description="Tasks per team member, busiest first"
+          description={workloadDescription}
           action={viewAll(paths.admin.team, 'View all members')}
           flush
         >

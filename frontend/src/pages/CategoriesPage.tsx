@@ -6,6 +6,7 @@ import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
 import { tasksByCategory } from '../features/dashboard/categoryStats'
+import { OverviewLimitNotice } from '../features/dashboard/OverviewLimitNotice'
 import { percent } from '../features/dashboard/taskStats'
 import { useCategories, useTaskOverview } from '../features/tasks/api'
 import { TaskListSkeleton } from '../features/tasks/TaskListSkeleton'
@@ -25,6 +26,9 @@ export function CategoriesPage() {
     [categories.data, overview.data],
   )
   const figures = (value: number) => (overview.data ? value : '–')
+  // Past the overview's limit the counts and shares cover only the loaded tasks: say so in the table too.
+  const partial =
+    overview.data !== undefined && overview.data.totalCount > overview.data.tasks.length
 
   let content
   if (categories.isPending) {
@@ -55,7 +59,7 @@ export function CategoriesPage() {
               Category
             </th>
             <th scope="col" className={cn(headerCell, 'text-right')}>
-              Tasks
+              {partial ? 'Loaded tasks' : 'Tasks'}
             </th>
             <th scope="col" className={cn(headerCell, 'text-right')}>
               Open
@@ -64,7 +68,7 @@ export function CategoriesPage() {
               Completed
             </th>
             <th scope="col" className={headerCell}>
-              Share of all tasks
+              {partial ? 'Share of loaded tasks' : 'Share of all tasks'}
             </th>
             <th scope="col" className={headerCell}>
               <span className="sr-only">Actions</span>
@@ -140,6 +144,7 @@ export function CategoriesPage() {
       {overview.isError && (
         <Alert tone="info">Task figures are unavailable right now; the categories still are.</Alert>
       )}
+      {overview.data && <OverviewLimitNotice overview={overview.data} />}
       <Card className="overflow-x-auto">{content}</Card>
     </div>
   )

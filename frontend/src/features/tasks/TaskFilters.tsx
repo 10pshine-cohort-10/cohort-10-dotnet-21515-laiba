@@ -26,20 +26,29 @@ export function TaskFilters({ query, onFilterChange, onSearchChange, onClear }: 
   const [writtenSearch, setWrittenSearch] = useState<string | null>(null)
   const timer = useRef<number | undefined>(undefined)
   const latestUrlSearch = useRef(urlSearch)
+  // The same as `writtenSearch`, for the effect below.
+  const pendingWrite = useRef<string | null>(null)
 
   if (urlSearch !== seenSearch) {
     setSeenSearch(urlSearch)
-    if (urlSearch === writtenSearch) {
-      // Our own debounced write arrived: keep what is in the box (it may already have more typing in it).
-      setWrittenSearch(null)
-    } else {
-      // Back/forward or "Clear filters" changed the search: show it in the box.
+    setWrittenSearch(null)
+    if (urlSearch !== writtenSearch) {
+      // Back/forward or "Clear filters" changed the search: show it in the box. (When our own debounced write
+      // arrives instead, the box keeps what is in it: it may already have more typing in it.)
       setSearchText(urlSearch)
     }
   }
 
   useEffect(() => {
     latestUrlSearch.current = urlSearch
+    if (urlSearch === pendingWrite.current) {
+      // Our own write arrived; a search typed since then is still on its way.
+      pendingWrite.current = null
+      return
+    }
+    // Back/forward or "Clear filters": a search still waiting to be written would undo that navigation.
+    window.clearTimeout(timer.current)
+    pendingWrite.current = null
   }, [urlSearch])
 
   useEffect(() => () => window.clearTimeout(timer.current), [])
@@ -52,6 +61,7 @@ export function TaskFilters({ query, onFilterChange, onSearchChange, onClear }: 
       // Router updates run as a transition, so the URL can lag behind this render; remember the write so its
       // arrival is not mistaken for back/forward. Writing the current value changes nothing, so skip it.
       if (normalized !== latestUrlSearch.current) {
+        pendingWrite.current = normalized
         setWrittenSearch(normalized)
         onSearchChange(value)
       }
@@ -61,6 +71,7 @@ export function TaskFilters({ query, onFilterChange, onSearchChange, onClear }: 
   const clear = () => {
     window.clearTimeout(timer.current)
     setSearchText('')
+    pendingWrite.current = null
     setWrittenSearch(null)
     onClear()
   }

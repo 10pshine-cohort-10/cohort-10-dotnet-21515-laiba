@@ -5,7 +5,7 @@ import { assignableUsers, ok } from '../test/mockApi'
 import { adminUser, makeTask, renderWithProviders } from '../test/renderWithProviders'
 import type { PagedResult } from '../types/api'
 import type { Task, TaskQuery } from '../types/task'
-import type { UserSummary } from '../types/user'
+import type { UserQuery, UserSummary } from '../types/user'
 import { AdminDashboardPage } from './AdminDashboardPage'
 
 const [uma, sam] = assignableUsers
@@ -52,7 +52,7 @@ function paged<T>(items: T[], overrides: Partial<PagedResult<T>> = {}): PagedRes
 
 interface Responses {
   tasks?: (query: TaskQuery) => PagedResult<Task>
-  users?: () => PagedResult<UserSummary>
+  users?: (query: UserQuery) => PagedResult<UserSummary>
   tasksError?: ApiError
 }
 
@@ -63,10 +63,30 @@ function mockApi({ tasks: taskPages, users, tasksError }: Responses = {}) {
       return ok(taskPages ? taskPages(config?.params as TaskQuery) : paged(tasks))
     }
     if (url === '/api/users') {
-      return ok(users ? users() : paged(assignableUsers, { totalCount: 12 }))
+      return ok(
+        users ? users(config?.params as UserQuery) : paged(assignableUsers, { totalCount: 12 }),
+      )
     }
     throw new Error(`Unexpected GET ${url}`)
   })
+}
+
+/** `count` User accounts, "Member 1" to "Member <count>", served 100 per page as the API does. */
+function manyMembers(count: number) {
+  const members: UserSummary[] = Array.from({ length: count }, (_, index) => ({
+    id: `e0000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    name: `Member ${index + 1}`,
+    email: `member${index + 1}@example.com`,
+    role: 'User',
+  }))
+  const pages = ({ page, pageSize }: UserQuery) =>
+    paged(members.slice((page - 1) * pageSize, page * pageSize), {
+      page,
+      pageSize,
+      totalCount: count,
+      totalPages: Math.ceil(count / pageSize),
+    })
+  return { members, pages }
 }
 
 function renderDashboard() {
@@ -202,6 +222,50 @@ describe('AdminDashboardPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
     expect(await figure('Total tasks: 4')).toBeInTheDocument()
+  })
+
+  it('ranks the workload of members beyond the first page of 100 accounts', async () => {
+    const { members, pages } = manyMembers(150)
+    const busiest = members[149]
+    const get = mockApi({
+      users: pages,
+      tasks: () =>
+        paged(
+          [1, 2].map((n) =>
+            makeTask({
+              id: `d0000000-0000-4000-8000-00000000010${n}`,
+              assignedToUserId: busiest.id,
+              assignedToName: busiest.name,
+            }),
+          ),
+        ),
+    })
+    renderDashboard()
+
+    const panel = await screen.findByRole('region', { name: 'Team workload' })
+    const rows = within(await within(panel).findByRole('table'))
+      .getAllByRole('row')
+      .slice(1)
+    expect(within(rows[0]).getByText(busiest.name)).toBeInTheDocument()
+    expect(within(panel).getByText('Tasks per team member, busiest first')).toBeInTheDocument()
+    expect(get).toHaveBeenCalledWith('/api/users', {
+      params: { role: 'User', page: 2, pageSize: 100 },
+    })
+  })
+
+  it('reads at most 10 pages of members, and says when the ranking covers only part of them', async () => {
+    const { pages } = manyMembers(1050)
+    const get = mockApi({ users: pages })
+    renderDashboard()
+
+    const panel = await screen.findByRole('region', { name: 'Team workload' })
+    expect(
+      await within(panel).findByText(
+        'Tasks per team member, busiest first, among the first 1,000 of 1,050 members',
+      ),
+    ).toBeInTheDocument()
+    const userPages = get.mock.calls.filter(([url]) => url === '/api/users')
+    expect(userPages).toHaveLength(10)
   })
 
   it('says when the figures cover only part of the tasks', async () => {

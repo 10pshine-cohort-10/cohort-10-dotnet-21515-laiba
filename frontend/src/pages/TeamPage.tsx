@@ -1,5 +1,5 @@
 import { Users } from 'lucide-react'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Alert } from '../components/ui/Alert'
 import { Card } from '../components/ui/Card'
@@ -7,6 +7,7 @@ import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
 import { Pagination } from '../components/ui/Pagination'
 import { Select } from '../components/ui/Select'
+import { OverviewLimitNotice } from '../features/dashboard/OverviewLimitNotice'
 import { workloadByAssignee, workloadFor } from '../features/dashboard/taskStats'
 import { useTaskOverview, useUsers } from '../features/tasks/api'
 import { TaskListSkeleton } from '../features/tasks/TaskListSkeleton'
@@ -31,6 +32,16 @@ export function TeamPage() {
     [overview.data],
   )
 
+  // A stale link, or the last account of the last page changing role: go to the last page that exists, as the
+  // task list does.
+  const data = users.data
+  const pageOutOfRange = data !== undefined && data.totalPages > 0 && query.page > data.totalPages
+  useEffect(() => {
+    if (pageOutOfRange && !users.isPlaceholderData) {
+      setSearchParams(toUserSearchParams({ ...query, page: data.totalPages }), { replace: true })
+    }
+  }, [pageOutOfRange, users.isPlaceholderData, data, query, setSearchParams])
+
   let content
   if (users.isPending) {
     content = <TaskListSkeleton />
@@ -41,6 +52,15 @@ export function TeamPage() {
         message={users.error.message}
         onRetry={() => void users.refetch()}
         retrying={users.isFetching}
+      />
+    )
+  } else if (users.data.items.length === 0 && users.data.totalCount > 0) {
+    // Accounts exist, just not on this page.
+    content = (
+      <EmptyState
+        icon={<Users />}
+        title="No members on this page"
+        description={`There are ${users.data.totalCount} matching accounts; going to the last page with any.`}
       />
     )
   } else if (users.data.items.length === 0) {
@@ -78,6 +98,7 @@ export function TeamPage() {
           Task figures are unavailable right now; the member list still works.
         </Alert>
       )}
+      {overview.data && <OverviewLimitNotice overview={overview.data} />}
 
       <Card className="flex flex-col gap-4 p-4 sm:flex-row sm:items-end sm:justify-between">
         <Select

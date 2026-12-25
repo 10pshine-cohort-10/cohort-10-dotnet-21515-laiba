@@ -7,7 +7,7 @@ import type { SaveTaskRequest, Task, TaskQuery, TaskStatus } from '../../types/t
 import type { UserQuery, UserSummary } from '../../types/user'
 import { categoryKeys, taskKeys, userKeys } from './queryKeys'
 
-/** The backend's maximum page size; the assignee list loads one page of this size. */
+/** The backend's maximum page size; lists loaded in full are read in pages of this size. */
 export const MAX_PAGE_SIZE = 100
 
 /**
@@ -15,6 +15,19 @@ export const MAX_PAGE_SIZE = 100
  * statistics endpoint, so the figures are worked out from the tasks themselves.
  */
 export const OVERVIEW_MAX_PAGES = 10
+
+/**
+ * The assignee list reads at most this many pages of {@link MAX_PAGE_SIZE} accounts (1,000 accounts): enough
+ * for every member of a team this size, while never sending an unbounded number of requests.
+ */
+export const ASSIGNABLE_MAX_PAGES = 10
+
+/** Every account that can be assigned tasks (up to the limit), for the assignee select and team workload. */
+export interface AssignableUsers {
+  items: UserSummary[]
+  /** All assignable accounts; more than `items.length` when the limit was reached. */
+  totalCount: number
+}
 
 /** Every task the signed-in user can see (up to the limit), for the dashboards' figures. */
 export interface TaskOverview {
@@ -30,17 +43,31 @@ async function fetchTasks(query: TaskQuery): Promise<PagedResult<Task>> {
   return data
 }
 
-async function fetchTaskOverview(): Promise<TaskOverview> {
-  const page = (number: number) => fetchTasks({ page: number, pageSize: MAX_PAGE_SIZE })
+/**
+ * Reads a list page by page, up to `maxPages` pages: the first page says how many there are, and the rest are
+ * read together.
+ */
+async function fetchPages<T>(
+  page: (number: number) => Promise<PagedResult<T>>,
+  maxPages: number,
+): Promise<{ items: T[]; totalCount: number }> {
   const first = await page(1)
-  const pageCount = Math.min(first.totalPages, OVERVIEW_MAX_PAGES)
+  const pageCount = Math.min(first.totalPages, maxPages)
   const rest = await Promise.all(
     Array.from({ length: Math.max(pageCount - 1, 0) }, (_, index) => page(index + 2)),
   )
   return {
-    tasks: [first, ...rest].flatMap((result) => result.items),
+    items: [first, ...rest].flatMap((result) => result.items),
     totalCount: first.totalCount,
   }
+}
+
+async function fetchTaskOverview(): Promise<TaskOverview> {
+  const { items, totalCount } = await fetchPages(
+    (number) => fetchTasks({ page: number, pageSize: MAX_PAGE_SIZE }),
+    OVERVIEW_MAX_PAGES,
+  )
+  return { tasks: items, totalCount }
 }
 
 async function fetchTask(id: string): Promise<Task> {
@@ -53,12 +80,15 @@ async function fetchCategories(): Promise<Category[]> {
   return data
 }
 
-async function fetchAssignableUsers(): Promise<PagedResult<UserSummary>> {
+async function fetchAssignableUsers(): Promise<AssignableUsers> {
   // role=User is exactly the set of accounts the backend accepts as an assignee.
-  const { data } = await apiClient.get<PagedResult<UserSummary>>('/api/users', {
-    params: { role: 'User', page: 1, pageSize: MAX_PAGE_SIZE },
-  })
-  return data
+  const { items, totalCount } = await fetchPages(
+    (number) => fetchUsers({ role: 'User', page: number, pageSize: MAX_PAGE_SIZE }),
+    ASSIGNABLE_MAX_PAGES,
+  )
+  // An account registered while the pages were read can shift another onto the next page: list each once.
+  const unique = [...new Map(items.map((user) => [user.id, user])).values()]
+  return { items: unique, totalCount }
 }
 
 async function fetchUsers(query: UserQuery): Promise<PagedResult<UserSummary>> {
@@ -128,7 +158,10 @@ export function useCategories() {
   })
 }
 
-/** Admin only: `GET /api/users` answers 403 to everyone else. */
+/**
+ * Admin only (`GET /api/users` answers 403 to everyone else): every account that can be assigned tasks, read
+ * page by page up to {@link ASSIGNABLE_MAX_PAGES} pages.
+ */
 export function useAssignableUsers(enabled: boolean) {
   return useQuery({
     queryKey: userKeys.assignable(),
