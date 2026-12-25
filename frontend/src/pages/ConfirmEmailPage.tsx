@@ -10,7 +10,7 @@ import { confirmEmailChangeRequest } from '../features/auth/api'
 import { isInvalidLinkError } from '../features/auth/linkErrors'
 import { LinkProblem } from '../features/auth/LinkProblem'
 import { LinkSuccess } from '../features/auth/LinkSuccess'
-import { useLinkValues } from '../features/auth/useLinkValues'
+import { linkKey, useLinkValues } from '../features/auth/useLinkValues'
 import { useAuth } from '../hooks/useAuth'
 import { paths } from '../routes/paths'
 
@@ -22,6 +22,13 @@ const LINK_KEYS = ['userId', 'email', 'token'] as const
  */
 export function ConfirmEmailPage() {
   const link = useLinkValues(LINK_KEYS)
+  // A new link pasted into this tab starts afresh instead of keeping the previous link's outcome.
+  return <ConfirmEmail key={linkKey(link)} link={link} />
+}
+
+type ConfirmLink = Record<(typeof LINK_KEYS)[number], string> | null
+
+function ConfirmEmail({ link }: { link: ConfirmLink }) {
   const { status, logout } = useAuth()
   const [invalid, setInvalid] = useState(link === null)
   const confirm = useMutation({

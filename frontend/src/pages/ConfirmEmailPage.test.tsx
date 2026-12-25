@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import { apiClient } from '../api/client'
 import { ApiError } from '../api/errors'
 import { ok } from '../test/mockApi'
@@ -82,5 +82,27 @@ describe('ConfirmEmailPage', () => {
     expect(
       screen.getByRole('heading', { name: "This confirmation link doesn't work" }),
     ).toBeInTheDocument()
+  })
+
+  it('reads a complete link pasted into the same tab after an incomplete one', async () => {
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue(ok(undefined))
+    const { router } = renderPage({
+      initialEntry: `/confirm-email#userId=${normalUser.id}&token=abc`,
+    })
+    expect(
+      screen.getByRole('heading', { name: "This confirmation link doesn't work" }),
+    ).toBeInTheDocument()
+
+    await act(() => router.navigate(LINK))
+
+    expect(screen.getByText('uma+new@example.com')).toBeInTheDocument()
+    expect(router.state.location.hash).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm email' }))
+    await screen.findByRole('heading', { name: 'Your email has been changed' })
+    expect(post).toHaveBeenCalledWith('/api/auth/confirm-email-change', {
+      userId: normalUser.id,
+      newEmail: 'uma+new@example.com',
+      token: 'abc',
+    })
   })
 })

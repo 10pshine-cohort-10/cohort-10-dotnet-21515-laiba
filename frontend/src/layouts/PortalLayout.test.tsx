@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { adminUser, normalUser, renderWithProviders } from '../test/renderWithProviders'
 import { AdminLayout } from './AdminLayout'
 import { MemberLayout } from './MemberLayout'
@@ -98,5 +98,98 @@ describe('mobile navigation', () => {
     fireEvent.click(within(drawer).getByRole('link', { name: 'Team members' }))
 
     expect(screen.queryByRole('dialog', { name: 'Navigation' })).not.toBeInTheDocument()
+  })
+})
+
+describe('account menu keyboard use', () => {
+  function openMenu() {
+    renderWithProviders(<MemberLayout />, { user: normalUser, path: '/my-tasks' })
+    const toggle = screen.getByRole('button', { name: /Account menu/ })
+    fireEvent.click(toggle)
+    const menu = document.getElementById(toggle.getAttribute('aria-controls')!)!
+    return { toggle, menu }
+  }
+
+  it('returns focus to the menu button when Escape closes the menu from inside it', () => {
+    const { toggle, menu } = openMenu()
+    within(menu).getByRole('link', { name: 'Profile' }).focus()
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)).not.toBeInTheDocument()
+    expect(toggle).toHaveFocus()
+  })
+
+  it('leaves focus where it is when Escape is pressed with focus outside the menu', () => {
+    const { toggle } = openMenu()
+    const skipLink = screen.getByRole('link', { name: 'Skip to content' })
+    skipLink.focus()
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)).not.toBeInTheDocument()
+    expect(skipLink).toHaveFocus()
+  })
+
+  it('does not take focus from what was clicked outside the menu', () => {
+    const { toggle, menu } = openMenu()
+    within(menu).getByRole('link', { name: 'Profile' }).focus()
+    const skipLink = screen.getByRole('link', { name: 'Skip to content' })
+
+    fireEvent.mouseDown(skipLink)
+    skipLink.focus()
+
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)).not.toBeInTheDocument()
+    expect(skipLink).toHaveFocus()
+  })
+})
+
+describe('mobile navigation at the desktop breakpoint', () => {
+  /** A matchMedia whose lg query can be switched, as resizing the window would. */
+  function fakeMatchMedia() {
+    let desktop = false
+    const listeners = new Set<() => void>()
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() {
+        return query === '(min-width: 64rem)' ? desktop : false
+      },
+      media: query,
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    }))
+    return (value: boolean) => {
+      desktop = value
+      listeners.forEach((listener) => listener())
+    }
+  }
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('closes the drawer, so the page is not left inert, when the window widens to desktop', () => {
+    const setDesktop = fakeMatchMedia()
+    renderWithProviders(<AdminLayout />, {
+      user: adminUser,
+      path: '/admin/*',
+      initialEntry: '/admin/dashboard',
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
+    const page = screen.getByRole('main').parentElement!
+    expect(page).toHaveAttribute('inert')
+
+    act(() => setDesktop(true))
+
+    expect(screen.queryByRole('dialog', { name: 'Navigation' })).not.toBeInTheDocument()
+    expect(page).not.toHaveAttribute('inert')
+    expect(screen.getByRole('button', { name: 'Open navigation' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+
+    // Narrowing again keeps it closed until it is opened.
+    act(() => setDesktop(false))
+    expect(screen.queryByRole('dialog', { name: 'Navigation' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
+    expect(screen.getByRole('dialog', { name: 'Navigation' })).toBeInTheDocument()
+    expect(page).toHaveAttribute('inert')
   })
 })

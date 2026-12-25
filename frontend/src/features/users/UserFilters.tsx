@@ -1,5 +1,6 @@
 import { Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useLocation, useNavigationType } from 'react-router-dom'
 import { Card } from '../../components/ui/Card'
 import { Input } from '../../components/ui/Input'
 import { Select } from '../../components/ui/Select'
@@ -20,14 +21,25 @@ interface UserFiltersProps {
 
 export function UserFilters({ search, role, onSearchChange, onRoleChange }: UserFiltersProps) {
   const [text, setText] = useState(search)
+  const location = useLocation()
+  const navigationType = useNavigationType()
 
-  // Follow the URL when it changes on its own (back and forward buttons).
+  // Follow the URL's search when it changes (a search sent from here, or the back and forward buttons).
   const [syncedSearch, setSyncedSearch] = useState(search)
-  if (search !== syncedSearch) {
+  // Back and forward also drop a search still waiting to be sent, even when only the role or page changed:
+  // otherwise it would be written into the page the user went back to. The user's own changes (a role or a
+  // page chosen while typing) keep it, and it is then sent with them.
+  const [seenLocation, setSeenLocation] = useState(location.key)
+  if (search !== syncedSearch || location.key !== seenLocation) {
     setSyncedSearch(search)
-    setText(search)
+    setSeenLocation(location.key)
+    if (search !== syncedSearch || navigationType === 'POP') {
+      setText(search)
+    }
   }
 
+  // Restarted whenever the URL (and so onSearchChange) changes, so the search is sent with the current role
+  // and page, never ones captured before a newer change.
   useEffect(() => {
     const value = text.trim()
     if (value === search) {

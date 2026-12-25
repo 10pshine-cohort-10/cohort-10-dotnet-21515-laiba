@@ -4,6 +4,7 @@ import { Outlet } from 'react-router-dom'
 import { Avatar } from '../components/ui/Avatar'
 import { Spinner } from '../components/ui/Spinner'
 import { useAuth } from '../hooks/useAuth'
+import { useMediaQuery } from '../hooks/useMediaQuery'
 import { BrandMark } from './BrandMark'
 import type { NavSection } from './navigation'
 import { SidebarNav } from './SidebarNav'
@@ -35,6 +36,12 @@ function SignedInAs() {
 export function PortalLayout({ portalLabel, sections }: PortalLayoutProps) {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const closeDrawer = () => setDrawerOpen(false)
+  // The drawer exists only below the lg breakpoint (Tailwind's 64rem); widening the window closes it, so it
+  // cannot leave the page inert while hidden. Without matchMedia the layout counts as narrow.
+  const isDesktop = useMediaQuery('(min-width: 64rem)', false)
+  if (isDesktop && drawerOpen) {
+    setDrawerOpen(false)
+  }
 
   const brand = (
     <div className="flex flex-col gap-0.5">

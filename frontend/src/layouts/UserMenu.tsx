@@ -10,6 +10,7 @@ export function UserMenu() {
   const { user, isAdmin, logout } = useAuth()
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
 
   useEffect(() => {
@@ -23,6 +24,10 @@ export function UserMenu() {
     }
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        // Focus inside the menu would be lost when it closes: return it to the button that opened it.
+        if (containerRef.current?.contains(document.activeElement)) {
+          triggerRef.current?.focus()
+        }
         setOpen(false)
       }
     }
@@ -41,6 +46,7 @@ export function UserMenu() {
   return (
     <div ref={containerRef} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         aria-expanded={open}
         aria-controls={menuId}

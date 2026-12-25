@@ -7,15 +7,21 @@ import { isInvalidLinkError } from '../features/auth/linkErrors'
 import { LinkProblem } from '../features/auth/LinkProblem'
 import { LinkSuccess } from '../features/auth/LinkSuccess'
 import { ResetPasswordForm } from '../features/auth/ResetPasswordForm'
-import { useLinkValues } from '../features/auth/useLinkValues'
+import { linkKey, useLinkValues } from '../features/auth/useLinkValues'
 import { paths } from '../routes/paths'
 
 const LINK_KEYS = ['userId', 'token'] as const
 
 type Outcome = 'form' | 'invalid' | 'done'
+type ResetLink = Record<(typeof LINK_KEYS)[number], string> | null
 
 export function ResetPasswordPage() {
   const link = useLinkValues(LINK_KEYS)
+  // A new link pasted into this tab starts afresh instead of keeping the previous link's outcome.
+  return <ResetPassword key={linkKey(link)} link={link} />
+}
+
+function ResetPassword({ link }: { link: ResetLink }) {
   const [outcome, setOutcome] = useState<Outcome>(link ? 'form' : 'invalid')
 
   const requestNewLink = (

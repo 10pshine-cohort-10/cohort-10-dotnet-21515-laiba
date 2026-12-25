@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { apiClient } from '../api/client'
 import { ApiError } from '../api/errors'
 import { assignableUsers, ok } from '../test/mockApi'
@@ -104,6 +104,52 @@ describe('UserManagementPage', () => {
     )
     await vi.waitFor(() => expect(screen.queryByText(uma.email)).not.toBeInTheDocument())
     expect(screen.getByText(sam.email)).toBeInTheDocument()
+  })
+
+  it('drops a search still waiting to be sent when back or forward changes only the role', async () => {
+    mockUsers()
+    const { router } = renderPage()
+    await rowOf(uma)
+    fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'User' } })
+    await vi.waitFor(() => expect(router.state.location.search).toBe('?role=User'))
+
+    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'sam' } })
+    await act(() => router.navigate(-1))
+
+    expect(router.state.location.search).toBe('')
+    expect(screen.getByLabelText('Search')).toHaveValue('')
+    await new Promise((resolve) => setTimeout(resolve, SEARCH_DELAY_MS * 2))
+    expect(router.state.location.search).toBe('')
+    expect(screen.getByLabelText('Role')).toHaveValue('')
+  })
+
+  it('drops a search still waiting to be sent when back or forward changes the search', async () => {
+    mockUsers()
+    const { router } = renderPage({ initialEntry: '/admin/users?search=uma' })
+    await rowOf(uma)
+    await act(() => router.navigate('/admin/users?search=otto'))
+    await rowOf(otherAdmin)
+
+    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'sam' } })
+    await act(() => router.navigate(-1))
+
+    expect(screen.getByLabelText('Search')).toHaveValue('uma')
+    await new Promise((resolve) => setTimeout(resolve, SEARCH_DELAY_MS * 2))
+    expect(router.state.location.search).toBe('?search=uma')
+  })
+
+  it('sends a waiting search with a role chosen meanwhile', async () => {
+    mockUsers()
+    const { router } = renderPage()
+    await rowOf(uma)
+
+    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'sam' } })
+    fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'User' } })
+    expect(router.state.location.search).toBe('?role=User')
+
+    await vi.waitFor(() => expect(router.state.location.search).toBe('?search=sam&role=User'), {
+      timeout: SEARCH_DELAY_MS * 5,
+    })
   })
 
   it('shows an empty state when nothing matches the filters', async () => {

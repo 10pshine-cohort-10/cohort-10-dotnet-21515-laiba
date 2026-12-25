@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import { apiClient } from '../api/client'
 import { ApiError } from '../api/errors'
 import { ok } from '../test/mockApi'
@@ -108,5 +108,43 @@ describe('ResetPasswordPage', () => {
 
     expect(await screen.findByText(/at least one non alphanumeric/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Set new password' })).toBeInTheDocument()
+  })
+
+  it('reads a complete link pasted into the same tab after an incomplete one', async () => {
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue(ok(undefined))
+    const { router } = renderPage(`/reset-password#userId=${USER_ID}`)
+    expect(
+      screen.getByRole('heading', { name: "This reset link doesn't work" }),
+    ).toBeInTheDocument()
+
+    await act(() => router.navigate(LINK))
+
+    expect(screen.getByRole('heading', { name: 'Choose a new password' })).toBeInTheDocument()
+    // The fragment is still removed from the address bar once read.
+    expect(router.state.location.hash).toBe('')
+    submit('N3w!Password')
+    await screen.findByRole('heading', { name: 'Your password has been changed' })
+    expect(post).toHaveBeenCalledWith('/api/auth/reset-password', {
+      userId: USER_ID,
+      token: TOKEN,
+      newPassword: 'N3w!Password',
+    })
+  })
+
+  it('starts afresh for a new link after the previous one was rejected', async () => {
+    vi.spyOn(apiClient, 'post').mockRejectedValue(
+      new ApiError({
+        status: 400,
+        message: 'Invalid token.',
+        fieldErrors: { token: ['Invalid token.'] },
+      }),
+    )
+    const { router } = renderPage()
+    submit('N3w!Password')
+    await screen.findByRole('heading', { name: "This reset link doesn't work" })
+
+    await act(() => router.navigate(`/reset-password#userId=${USER_ID}&token=fresh`))
+
+    expect(screen.getByRole('heading', { name: 'Choose a new password' })).toBeInTheDocument()
   })
 })
