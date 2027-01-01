@@ -32,6 +32,7 @@ public static class DependencyInjection
         services.AddSingleton<IValidator<SaveTaskRequest>, SaveTaskRequestValidator>();
         services.AddSingleton<IValidator<UpdateTaskStatusRequest>, UpdateTaskStatusRequestValidator>();
         services.AddSingleton<IValidator<TaskQuery>, TaskQueryValidator>();
+        services.AddSingleton<IValidator<ChangeRoleRequest>, ChangeRoleRequestValidator>();
         services.AddSingleton<IValidator<UpdateProfileRequest>, UpdateProfileRequestValidator>();
         services.AddSingleton<IValidator<ChangePasswordRequest>, ChangePasswordRequestValidator>();
         services.AddSingleton<IValidator<ChangeEmailRequest>, ChangeEmailRequestValidator>();

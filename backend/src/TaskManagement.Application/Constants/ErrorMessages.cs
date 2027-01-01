@@ -19,6 +19,10 @@ public static class ErrorMessages
     public const string InvalidPriority = "Priority must be Low, Medium or High.";
     public const string InvalidStatus = "Status must be Pending, InProgress or Completed.";
 
+    public const string LastAdmin =
+        "This is the only Admin account. Promote another user to Admin before changing this role.";
+    public const string ConcurrentRoleChange =
+        "The role was changed by someone else at the same time. Reload the list and try again.";
     public const string UserNotFound = "The user does not exist.";
     public const string ConcurrentAccountChange =
         "The account was changed at the same time by another request. Reload and try again.";

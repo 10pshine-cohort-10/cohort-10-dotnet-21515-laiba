@@ -29,6 +29,9 @@ public static class ApiRoutes
     /// <summary>Current-user endpoint, relative to <see cref="Users"/>.</summary>
     public const string CurrentUser = "me";
 
+    /// <summary>A user's role, relative to <see cref="Users"/>.</summary>
+    public const string UserRole = "{id:guid}/role";
+
     /// <summary>Base route for the signed-in user's own profile.</summary>
     public const string Profile = "api/profile";
 

@@ -18,7 +18,7 @@ Authorization: Bearer <accessToken>
 
 - Tokens are signed with HS256 and validated for signature, issuer, audience and expiry (no clock skew). Lifetime is `Jwt:AccessTokenLifetimeMinutes` (default 60).
 - Claims: `sub` (user id), `email`, `role` (`Admin` or `User`), `jti`, `sst` (session stamp: a hash of the account's Identity security stamp).
-- Every request also checks that the account still exists and that `sst` is still current. A password change, password reset or email change renews the security stamp, which ends every session issued before it (`401`), so a new role applies from the next sign-in and a demoted Admin loses Admin access at once.
+- Every request also checks that the account still exists and that `sst` is still current. A role change, password change, password reset or email change renews the security stamp, which ends every session issued before it (`401`), so a new role applies from the next sign-in and a demoted Admin loses Admin access at once.
 - Every endpoint requires a valid token unless listed as public below (fallback authorization policy).
 - Missing/invalid/expired token -> `401`. Valid token without the required role -> `403`.
 
@@ -62,7 +62,8 @@ Errors raised by the application use ProblemDetails, whatever the `Accept` heade
 | POST | `/api/auth/forgot-password` | Email a password reset link (same `202` whether or not the email is registered) | Public |
 | POST | `/api/auth/reset-password` | Set a new password with the emailed link's values | Public |
 | POST | `/api/auth/confirm-email-change` | Change the sign-in email with the emailed link's values | Public |
-| GET | `/api/users?page=1&pageSize=20&role=User` | Paged list of users (id, name, email, role), optionally of one role | Admin |
+| GET | `/api/users?page=1&pageSize=20&role=User&search=jane` | Paged list of users (id, name, email, role, avatarUrl), optionally of one role or matching a search | Admin |
+| PUT | `/api/users/{id}/role` | Make a user an Admin or a User | Admin |
 | GET | `/api/profile` | The signed-in user's own profile | Any authenticated user |
 | PUT | `/api/profile` | Update own name, bio and contact number | Any authenticated user |
 | PUT | `/api/profile/avatar` | Upload or replace own profile picture (multipart) | Any authenticated user |
@@ -120,9 +121,15 @@ Emails are sent in the background from a bounded in-memory queue, so a request n
 
 ### GET /api/users
 
-Query: `page` (default 1, 1-21474836), `pageSize` (default 20, 1-100), optional `role` (`Admin` or `User`, exact case). `role=User` lists exactly the accounts a task can be assigned to; a user is `Admin` if they have the Admin role, otherwise `User`.
+Query: `page` (default 1, 1-21474836), `pageSize` (default 20, 1-100), optional `role` (`Admin` or `User`, exact case), optional `search` (max 100 characters; matches names or emails containing it, ignoring case). `role=User` lists exactly the accounts a task can be assigned to; a user is `Admin` if they have the Admin role, otherwise `User`.
 
-`200` -> `{ "items": [{ "id", "name", "email", "role" }], "page", "pageSize", "totalCount", "totalPages" }`. Errors: `400` (including an unknown `role`), `401`, `403`.
+`200` -> `{ "items": [{ "id", "name", "email", "role", "avatarUrl" }], "page", "pageSize", "totalCount", "totalPages" }`. Errors: `400` (including an unknown `role`), `401`, `403`.
+
+### PUT /api/users/{id}/role (Admin)
+
+Request: `{ "role": "Admin" }` or `{ "role": "User" }`. `200` -> the user as in the list. The user's existing sessions end; the new role applies when they sign in again. Setting the role the user already has changes nothing. Every change and every refused change is logged for audit, with the acting Admin's id.
+
+Errors: `400` (unknown role), `401`, `403` (not an Admin), `404` (unknown user), `409` when the change would leave no Admin (including an Admin demoting themselves as the last one), or when another role change ran at the same moment. Every change of Admin membership renews the Admin role's concurrency stamp, so of two overlapping changes the second fails instead of both passing the last-Admin check.
 
 ### Profile (/api/profile)
 

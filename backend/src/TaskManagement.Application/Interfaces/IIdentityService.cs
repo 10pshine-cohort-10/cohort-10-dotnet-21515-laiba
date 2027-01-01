@@ -47,13 +47,22 @@ public interface IIdentityService
 
     /// <summary>
     /// Returns a page of users ordered by name. A <paramref name="role"/> of <c>Admin</c> or <c>User</c> limits
-    /// the page to that role; <c>null</c> lists everyone.
+    /// the page to that role and <paramref name="search"/> to names or emails containing it; <c>null</c> for
+    /// either means no filter.
     /// </summary>
     Task<PagedResult<UserSummaryDto>> GetUsersAsync(
         int page,
         int pageSize,
         string? role,
+        string? search,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gives the user exactly <paramref name="role"/> and ends their current sessions. Throws
+    /// <c>NotFoundException</c> for an unknown user, and <c>ConflictException</c> when the change would leave no
+    /// Admin or collides with a concurrent change. Changing to the current role changes nothing.
+    /// </summary>
+    Task<RoleChange> ChangeRoleAsync(Guid userId, string role, CancellationToken cancellationToken);
 
     Task<ProfileDto?> GetProfileAsync(Guid userId, CancellationToken cancellationToken);
 

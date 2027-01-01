@@ -18,5 +18,8 @@ public sealed class UserQueryValidator : AbstractValidator<UserQuery>
             .Must(role => Roles.All.Contains(role))
             .When(q => q.Role is not null)
             .WithMessage(ErrorMessages.InvalidRole);
+
+        RuleFor(q => q.Search)
+            .MaximumLength(UserConstraints.SearchMaxLength);
     }
 }

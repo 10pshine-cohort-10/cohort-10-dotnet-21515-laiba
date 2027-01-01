@@ -34,22 +34,26 @@ public sealed class IdentityService : IIdentityService
     private static readonly string PasswordMismatchCode = nameof(IdentityErrorDescriber.PasswordMismatch);
 
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly RoleManager<IdentityRole<Guid>> _roleManager;
     private readonly AppDbContext _context;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<IdentityService> _logger;
 
     public IdentityService(
         UserManager<ApplicationUser> userManager,
+        RoleManager<IdentityRole<Guid>> roleManager,
         AppDbContext context,
         TimeProvider timeProvider,
         ILogger<IdentityService> logger)
     {
         ArgumentNullException.ThrowIfNull(userManager);
+        ArgumentNullException.ThrowIfNull(roleManager);
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
 
         _userManager = userManager;
+        _roleManager = roleManager;
         _context = context;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -189,6 +193,7 @@ public sealed class IdentityService : IIdentityService
         int page,
         int pageSize,
         string? role,
+        string? search,
         CancellationToken cancellationToken)
     {
         // Same rule as GetUserByIdAsync: a user is an Admin if they have the Admin role, otherwise a User.
@@ -208,6 +213,15 @@ public sealed class IdentityService : IIdentityService
             users = users.Where(u => u.IsAdmin == admins);
         }
 
+        if (search is not null)
+        {
+            // Upper-cased on both sides so the match ignores case on every database; the normalized email
+            // is already upper case.
+            var term = search.ToUpperInvariant();
+            users = users.Where(u =>
+                u.User.Name.ToUpper().Contains(term) || u.User.NormalizedEmail!.Contains(term));
+        }
+
         var totalCount = await users.CountAsync(cancellationToken);
 
         var items = await users
@@ -220,10 +234,56 @@ public sealed class IdentityService : IIdentityService
                 u.User.Id,
                 u.User.Name,
                 u.User.Email ?? string.Empty,
-                u.IsAdmin ? Roles.Admin : Roles.User))
+                u.IsAdmin ? Roles.Admin : Roles.User,
+                AvatarRules.UrlFor(u.User.AvatarFileName)))
             .ToListAsync(cancellationToken);
 
         return new PagedResult<UserSummaryDto>(items, page, pageSize, totalCount);
+    }
+
+    public async Task<RoleChange> ChangeRoleAsync(Guid userId, string role, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+
+        var user = await FindUserAsync(userId);
+        var previousRole = await _userManager.IsInRoleAsync(user, Roles.Admin) ? Roles.Admin : Roles.User;
+        if (previousRole == role)
+        {
+            return new RoleChange(ToSummary(user, role), previousRole);
+        }
+
+        // Every change of Admin membership first renews the Admin role's concurrency stamp. Two changes that
+        // overlap both read the same stamp, so the second one's update fails and it is rejected: two Admins
+        // can never demote each other at the same time and leave the system without one.
+        var adminRole = await _roleManager.FindByNameAsync(Roles.Admin)
+            ?? throw new InvalidOperationException($"The '{Roles.Admin}' role does not exist.");
+        EnsureRoleStepSucceeded(await _roleManager.UpdateAsync(adminRole), "Locking the Admin role");
+
+        if (previousRole == Roles.Admin)
+        {
+            var adminCount = await _context.UserRoles.CountAsync(ur => ur.RoleId == adminRole.Id, cancellationToken);
+            if (adminCount <= 1)
+            {
+                throw new ConflictException(ErrorMessages.LastAdmin);
+            }
+        }
+
+        // A user has exactly one role: take the old one away and give the new one.
+        foreach (var current in await _userManager.GetRolesAsync(user))
+        {
+            EnsureRoleStepSucceeded(await _userManager.RemoveFromRoleAsync(user, current), "Removing the old role");
+        }
+
+        EnsureRoleStepSucceeded(await _userManager.AddToRoleAsync(user, role), "Adding the new role");
+
+        // Ends every session issued with the old role; the user's next sign-in carries the new one.
+        EnsureRoleStepSucceeded(await _userManager.UpdateSecurityStampAsync(user), "Ending the user's sessions");
+
+        await transaction.CommitAsync(cancellationToken);
+
+        return new RoleChange(ToSummary(user, role), previousRole);
     }
 
     public async Task<ProfileDto?> GetProfileAsync(Guid userId, CancellationToken cancellationToken)
@@ -441,6 +501,12 @@ public sealed class IdentityService : IIdentityService
 
         return new AuthenticatedUser(dto, SessionStamps.FromSecurityStamp(user.SecurityStamp));
     }
+
+    private static UserSummaryDto ToSummary(ApplicationUser user, string role) =>
+        new(user.Id, user.Name, user.Email ?? string.Empty, role, AvatarRules.UrlFor(user.AvatarFileName));
+
+    private static void EnsureRoleStepSucceeded(IdentityResult result, string operation) =>
+        EnsureSucceeded(result, operation, ErrorMessages.ConcurrentRoleChange);
 
     // A concurrency failure means someone else changed the same record at the same moment.
     private static void EnsureSucceeded(
