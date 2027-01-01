@@ -3,7 +3,7 @@ Cohort 10 — .NET Fullstack (.NET+ReactJS) assignment for Laiba kanwal
 
 ## Overview
 
-A web-based task management tool: register/login with roles (Admin, User), create/assign tasks with priority/category/due dates, and track progress on a dashboard. The backend currently implements **authentication, authorization and error handling** (register/login with JWT, Admin/User roles, ProblemDetails errors); task management follows in the next phase. See [docs/decisions.md](docs/decisions.md) for why this stack was chosen.
+A web-based task management tool: register/login with roles (Admin, User), create/assign tasks with priority/category/due dates, and track progress on a dashboard. The backend currently implements **authentication, authorization, error handling and task management** (register/login with JWT, Admin/User roles, ProblemDetails errors, and tasks with assignment, status tracking and categories). See [docs/decisions.md](docs/decisions.md) for why this stack was chosen.
 
 ## Tech Stack
 

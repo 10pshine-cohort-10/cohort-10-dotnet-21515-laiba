@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using TaskManagement.Application.Constants;
+using TaskManagement.Application.DTOs.Auth;
 using TaskManagement.Application.DTOs.Users;
 using TaskManagement.Domain.Constants;
 using TaskManagement.Infrastructure.Identity;
@@ -23,9 +24,9 @@ public class JwtTokenServiceTests
     };
 
     [Fact]
-    public async Task CreateAccessToken_User_ReturnsSignedTokenWithIdRoleIssuerAudienceAndLifetime()
+    public async Task CreateAccessToken_User_ReturnsSignedTokenWithIdRoleSessionStampIssuerAudienceAndLifetime()
     {
-        var user = new UserDto(Guid.NewGuid(), "Jane", "jane@example.com", Roles.Admin);
+        var user = new AuthenticatedUser(new UserDto(Guid.NewGuid(), "Jane", "jane@example.com", Roles.Admin), "stamp-1");
         var sut = new JwtTokenService(Options.Create(_options), new FixedTimeProvider(Now));
 
         var response = sut.CreateAccessToken(user);
@@ -44,8 +45,9 @@ public class JwtTokenServiceTests
             });
 
         validation.IsValid.Should().BeTrue();
-        validation.Claims[AppClaimTypes.UserId].Should().Be(user.Id.ToString());
+        validation.Claims[AppClaimTypes.UserId].Should().Be(user.User.Id.ToString());
         validation.Claims[AppClaimTypes.Role].Should().Be(Roles.Admin);
+        validation.Claims[AppClaimTypes.SessionStamp].Should().Be("stamp-1");
         validation.SecurityToken.ValidTo.Should().Be(Now.UtcDateTime.AddMinutes(60));
     }
 }

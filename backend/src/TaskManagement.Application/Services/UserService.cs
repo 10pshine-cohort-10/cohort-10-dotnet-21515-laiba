@@ -1,4 +1,5 @@
 using FluentValidation;
+using Microsoft.Extensions.Logging;
 using TaskManagement.Application.DTOs.Common;
 using TaskManagement.Application.DTOs.Users;
 using TaskManagement.Application.Exceptions;
@@ -9,15 +10,25 @@ namespace TaskManagement.Application.Services;
 public sealed class UserService : IUserService
 {
     private readonly IIdentityService _identityService;
-    private readonly IValidator<PaginationQuery> _paginationValidator;
+    private readonly IValidator<UserQuery> _queryValidator;
+    private readonly IValidator<ChangeRoleRequest> _roleValidator;
+    private readonly ILogger<UserService> _logger;
 
-    public UserService(IIdentityService identityService, IValidator<PaginationQuery> paginationValidator)
+    public UserService(
+        IIdentityService identityService,
+        IValidator<UserQuery> queryValidator,
+        IValidator<ChangeRoleRequest> roleValidator,
+        ILogger<UserService> logger)
     {
         ArgumentNullException.ThrowIfNull(identityService);
-        ArgumentNullException.ThrowIfNull(paginationValidator);
+        ArgumentNullException.ThrowIfNull(queryValidator);
+        ArgumentNullException.ThrowIfNull(roleValidator);
+        ArgumentNullException.ThrowIfNull(logger);
 
         _identityService = identityService;
-        _paginationValidator = paginationValidator;
+        _queryValidator = queryValidator;
+        _roleValidator = roleValidator;
+        _logger = logger;
     }
 
     public async Task<UserDto> GetCurrentUserAsync(Guid userId, CancellationToken cancellationToken)
@@ -27,13 +38,65 @@ public sealed class UserService : IUserService
     }
 
     public async Task<PagedResult<UserSummaryDto>> GetUsersAsync(
-        PaginationQuery query,
+        UserQuery query,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        await _paginationValidator.ValidateAndThrowAsync(query, cancellationToken);
+        await _queryValidator.ValidateAndThrowAsync(query, cancellationToken);
 
-        return await _identityService.GetUsersAsync(query.Page, query.PageSize, cancellationToken);
+        var search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim();
+        return await _identityService.GetUsersAsync(
+            query.Page,
+            query.PageSize,
+            query.Role,
+            search,
+            cancellationToken);
+    }
+
+    public async Task<UserSummaryDto> ChangeRoleAsync(
+        Guid actorUserId,
+        Guid userId,
+        ChangeRoleRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        await _roleValidator.ValidateAndThrowAsync(request, cancellationToken);
+
+        try
+        {
+            var change = await _identityService.ChangeRoleAsync(userId, request.Role, cancellationToken);
+
+            if (change.PreviousRole == change.User.Role)
+            {
+                _logger.LogInformation(
+                    "Audit: user {ActorUserId} set the role of user {TargetUserId} to {Role}, which it already was",
+                    actorUserId,
+                    userId,
+                    change.User.Role);
+            }
+            else
+            {
+                _logger.LogInformation(
+                    "Audit: user {ActorUserId} changed the role of user {TargetUserId} from {PreviousRole} to {NewRole}",
+                    actorUserId,
+                    userId,
+                    change.PreviousRole,
+                    change.User.Role);
+            }
+
+            return change.User;
+        }
+        catch (Exception ex) when (ex is ConflictException or NotFoundException)
+        {
+            _logger.LogWarning(
+                "Audit: user {ActorUserId} was refused changing the role of user {TargetUserId} to {Role}: {Reason}",
+                actorUserId,
+                userId,
+                request.Role,
+                ex.Message);
+            throw;
+        }
     }
 }
