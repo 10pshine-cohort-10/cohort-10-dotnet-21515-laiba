@@ -1,8 +1,22 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { useState } from 'react'
+import { RouterProvider } from 'react-router-dom'
+import { createQueryClient } from './api/queryClient'
+import { ToastProvider } from './components/ui/Toast'
+import { AuthProvider } from './features/auth/AuthProvider'
+import { router } from './routes/router'
+
 function App() {
+  const [queryClient] = useState(createQueryClient)
+
   return (
-    <main className="flex min-h-screen items-center justify-center">
-      <h1 className="font-heading text-3xl text-text">Task Management Tool</h1>
-    </main>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
+      </AuthProvider>
+    </QueryClientProvider>
   )
 }
 
