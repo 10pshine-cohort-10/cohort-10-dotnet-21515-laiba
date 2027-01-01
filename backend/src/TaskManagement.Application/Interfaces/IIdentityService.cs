@@ -29,5 +29,18 @@ public interface IIdentityService
 
     Task<UserDto?> GetUserByIdAsync(Guid userId, CancellationToken cancellationToken);
 
-    Task<PagedResult<UserSummaryDto>> GetUsersAsync(int page, int pageSize, CancellationToken cancellationToken);
+    /// <summary>
+    /// Returns the names of the user's roles, or <c>null</c> if the user does not exist.
+    /// </summary>
+    Task<IReadOnlyList<string>?> GetUserRolesAsync(Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Returns a page of users ordered by name. A <paramref name="role"/> of <c>Admin</c> or <c>User</c> limits
+    /// the page to that role; <c>null</c> lists everyone.
+    /// </summary>
+    Task<PagedResult<UserSummaryDto>> GetUsersAsync(
+        int page,
+        int pageSize,
+        string? role,
+        CancellationToken cancellationToken);
 }

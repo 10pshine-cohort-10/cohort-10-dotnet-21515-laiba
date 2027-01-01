@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Moq;
 using TaskManagement.Api.Middleware;
-using TaskManagement.Application.DTOs.Common;
+using TaskManagement.Application.DTOs.Users;
 using TaskManagement.Application.Interfaces;
 
 namespace TaskManagement.UnitTests.Api.Integration;
@@ -65,7 +65,7 @@ public class ExceptionHandlingTests : IClassFixture<ExceptionHandlingTests.Produ
 
             var failingService = new Mock<IUserService>();
             failingService
-                .Setup(s => s.GetUsersAsync(It.IsAny<PaginationQuery>(), It.IsAny<CancellationToken>()))
+                .Setup(s => s.GetUsersAsync(It.IsAny<UserQuery>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new InvalidOperationException(SensitiveMessage));
 
             services.RemoveAll<IUserService>();

@@ -13,7 +13,8 @@ builder.Services.AddSerilog((services, configuration) => configuration
     .ReadFrom.Configuration(services.GetRequiredService<IConfiguration>())
     .ReadFrom.Services(services), preserveStaticLogger: true);
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddEnumsAsStrings();
 builder.Services.AddErrorHandling();
 builder.Services.AddOpenApi(options =>
 {
@@ -27,6 +28,7 @@ builder.Services.AddAdminSeedOptions();
 builder.Services.AddJwtAuthentication();
 builder.Services.AddAuthorizationPolicies();
 builder.Services.AddAuthRateLimiting();
+builder.Services.AddFrontendCors();
 
 // Disposed on every exit path, including failed seeding, so the asynchronous log sinks are flushed.
 await using var app = builder.Build();
@@ -43,6 +45,9 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+// Before rate limiting and authentication, so preflight requests are answered without a token and
+// rejected requests (401, 429) still carry the CORS headers the browser needs to read them.
+app.UseCors(CorsPolicies.Frontend);
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();

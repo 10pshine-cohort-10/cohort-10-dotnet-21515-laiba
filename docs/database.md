@@ -8,7 +8,7 @@ Tests use SQLite in-memory instead (`EnsureCreated`, not migrations).
 
 ## Schema
 
-`AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>` - Identity tables.
+`AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>` - Identity tables plus tasks and categories.
 
 | Table | Notes |
 | --- | --- |
@@ -16,6 +16,10 @@ Tests use SQLite in-memory instead (`EnsureCreated`, not migrations).
 | `AspNetRoles` | `Admin`, `User` |
 | `AspNetUserRoles` | user <-> role |
 | `AspNetUserClaims`, `AspNetRoleClaims`, `AspNetUserLogins`, `AspNetUserTokens` | Standard Identity tables, unused for now |
+| `Categories` | `Id` (fixed seeded GUIDs), `Name` (required, max 50, unique). Seeded: Work, Personal, Study, Other. |
+| `Tasks` | `Id`, `Title` (required, max 200), `Description` (max 2000), `Status` / `Priority` (stored by name, max 20), `DueDate` (`date`, nullable), `CategoryId` (FK, required), `AssignedToUserId` (FK to `AspNetUsers`, nullable), `CreatedByUserId` (FK to `AspNetUsers`), `CreatedAtUtc`, `UpdatedAtUtc`. Indexes on `AssignedToUserId`, `CategoryId`, `CreatedByUserId`, `Status`, `DueDate`. |
+
+All task foreign keys use `ON DELETE RESTRICT` (`NO ACTION`), so a category or user that is still referenced by a task cannot be deleted. The Domain `TaskItem` has no navigation properties; the relationships to `ApplicationUser` are configured in Infrastructure so Domain stays free of Identity/EF types.
 
 ## Migrations
 
@@ -32,8 +36,11 @@ dotnet ef migrations add <Name> --project src/TaskManagement.Infrastructure --st
 | Migration | Contents |
 | --- | --- |
 | `InitialIdentity` | Identity tables, `Name` column, unique email index |
+| `AddTasksAndCategories` | `Categories` (with seed rows) and `Tasks` tables; no changes to Identity tables |
 
 ## Seed data
+
+Categories (Work, Personal, Study, Other) are inserted by the `AddTasksAndCategories` migration with fixed ids.
 
 `IdentitySeeder` runs once at startup:
 

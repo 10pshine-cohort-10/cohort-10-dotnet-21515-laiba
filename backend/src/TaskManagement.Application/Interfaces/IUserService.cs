@@ -10,5 +10,5 @@ public interface IUserService
 {
     Task<UserDto> GetCurrentUserAsync(Guid userId, CancellationToken cancellationToken);
 
-    Task<PagedResult<UserSummaryDto>> GetUsersAsync(PaginationQuery query, CancellationToken cancellationToken);
+    Task<PagedResult<UserSummaryDto>> GetUsersAsync(UserQuery query, CancellationToken cancellationToken);
 }

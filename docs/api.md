@@ -4,6 +4,10 @@
 
 `https://localhost:7132` (Development, `https` profile in `launchSettings.json`). Send passwords and tokens only over HTTPS. The HTTP endpoint `http://localhost:5063` is loopback-only for local development and does not encrypt traffic. If an existing frontend `.env` uses that HTTP URL, update `VITE_API_BASE_URL` to `https://localhost:7132`. The OpenAPI document is at `/openapi/v1.json` (Development only).
 
+## Cross-origin requests (CORS)
+
+A browser front-end served from another origin may call the API only if its exact origin is listed in `Cors:AllowedOrigins`. Development allows `http://localhost:5173` (the Vite dev server, `appsettings.Development.json`); the base `appsettings.json` allows none. Each entry must be `scheme://host[:port]` with no user name or password, path, trailing slash or wildcard, or the API refuses to start. Allowed: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, the `Authorization` and `Content-Type` request headers, and reading the `Retry-After` response header. Credentials (cookies) are not allowed; send the bearer token in the `Authorization` header.
+
 ## Authentication
 
 JWT bearer tokens. Call `POST /api/auth/login` and send the returned token on every other request:
@@ -41,8 +45,8 @@ Errors raised by the application use ProblemDetails, whatever the `Accept` heade
 | 400 | Validation failed (`errors` lists messages per field) |
 | 401 | Missing/invalid token, or invalid login credentials (always `"Invalid email or password."`) |
 | 403 | Authenticated but not allowed (e.g. a User calling an Admin endpoint) |
-| 404 | Resource not found |
-| 409 | Email already registered |
+| 404 | Resource not found - also returned when a User asks for a task that is not assigned to them |
+| 409 | Email already registered, or a task was reassigned or deleted by another request while it was being changed |
 | 429 | Too many login or registration attempts from this IP address; the `Retry-After` header says how many seconds to wait |
 | 500 | Unexpected error - generic message only; details are logged, never returned (outside Development) |
 
@@ -53,7 +57,14 @@ Errors raised by the application use ProblemDetails, whatever the `Accept` heade
 | POST | `/api/auth/register` | Register a new account (always role `User`) | Public |
 | POST | `/api/auth/login` | Exchange email + password for an access token | Public |
 | GET | `/api/users/me` | Current user's profile | Any authenticated user |
-| GET | `/api/users?page=1&pageSize=20` | Paged list of users (id, name, email) | Admin |
+| GET | `/api/users?page=1&pageSize=20&role=User` | Paged list of users (id, name, email, role), optionally of one role | Admin |
+| GET | `/api/tasks` | Paged, filterable task list - Admin: all tasks; User: only tasks assigned to them | Any authenticated user |
+| GET | `/api/tasks/{id}` | Task detail (User: own assigned tasks only, otherwise 404) | Any authenticated user |
+| POST | `/api/tasks` | Create a task, optionally assigned | Admin |
+| PUT | `/api/tasks/{id}` | Replace a task's details and assignee (assign, reassign or unassign) | Admin |
+| PATCH | `/api/tasks/{id}/status` | Change a task's status | Admin, or the task's assignee |
+| DELETE | `/api/tasks/{id}` | Permanently delete a task | Admin |
+| GET | `/api/categories` | Task categories (Work, Personal, Study, Other) | Any authenticated user |
 | GET | `/health` | Health check | Public |
 | GET | `/openapi/v1.json` | OpenAPI document (Development only) | Public |
 
@@ -81,6 +92,68 @@ Each client IP address gets `LoginRateLimit:PermitLimit` attempts (default 10, s
 
 ### GET /api/users
 
-Query: `page` (default 1, 1-21474836), `pageSize` (default 20, 1-100).
+Query: `page` (default 1, 1-21474836), `pageSize` (default 20, 1-100), optional `role` (`Admin` or `User`, exact case). `role=User` lists exactly the accounts a task can be assigned to; a user is `Admin` if they have the Admin role, otherwise `User`.
 
-`200` -> `{ "items": [{ "id", "name", "email" }], "page", "pageSize", "totalCount", "totalPages" }`. Errors: `400`, `401`, `403`.
+`200` -> `{ "items": [{ "id", "name", "email", "role" }], "page", "pageSize", "totalCount", "totalPages" }`. Errors: `400` (including an unknown `role`), `401`, `403`.
+
+## Tasks
+
+Enums are sent and received **by name**: `status` is `Pending` | `InProgress` | `Completed`; `priority` is `Low` | `Medium` | `High`. Dates are `YYYY-MM-DD`.
+
+### Task object
+
+```json
+{
+  "id": "…", "title": "Write report", "description": "Quarterly numbers",
+  "status": "Pending", "priority": "High", "dueDate": "2026-12-20",
+  "categoryId": "…", "categoryName": "Work",
+  "assignedToUserId": "…", "assignedToName": "Jane",
+  "createdByUserId": "…", "createdAtUtc": "2026-12-01T09:30:00Z", "updatedAtUtc": "2026-12-02T14:05:12.345Z"
+}
+```
+
+`createdAtUtc` and `updatedAtUtc` are UTC ISO 8601 date-times that always end in `Z`; convert them to local time for display. `dueDate` is a date only (`yyyy-MM-dd`) with no time zone.
+
+### Rules
+
+- **Visibility**: an Admin sees every task. A User only ever sees tasks assigned to them; this is enforced in the service and in the database query itself, and any other task id returns `404` (the API does not reveal that it exists).
+- **Who can change what**: only an Admin can create, edit, reassign, unassign or delete. The assignee (or an Admin) can change the status. A User calling an Admin-only action gets `403`, even for their own task.
+- **Assignee**: optional. When set, it must be an existing user with the `User` role - Admin accounts cannot be assigned (`400`).
+- **Category**: required; must be one of the seeded categories (`400` otherwise).
+- **Status**: new tasks start as `Pending`; any status can change to any other (a `Completed` task can be reopened).
+- **Due date**: optional. It cannot be in the past (UTC date) when creating a task or when an update changes it; an overdue task can still be edited if its due date is left unchanged.
+- **Concurrency**: none - the last save wins.
+
+### POST /api/tasks (Admin) · PUT /api/tasks/{id} (Admin)
+
+Request (same body for both; `assignedToUserId: null` leaves/makes the task unassigned):
+
+```json
+{ "title": "Write report", "description": "Quarterly numbers", "priority": "High",
+  "dueDate": "2026-12-20", "categoryId": "…", "assignedToUserId": "…" }
+```
+
+- `title`: required, max 200. `description`: optional, max 2000.
+- POST -> `201` with the task and a `Location` header; PUT -> `200` with the task.
+- Errors: `400` (validation, unknown category, invalid assignee, past due date), `401`, `403`, `404` (PUT, unknown task), `409` (PUT, another request changed the task's assignee or deleted it after it was read; nothing is saved, so a requested assignee or unassignment is never reported as saved while another one is kept).
+
+### PATCH /api/tasks/{id}/status (Admin or assignee)
+
+Request: `{ "status": "InProgress" }` -> `200` with the task. Errors: `400`, `401`, `404` (unknown task, or not assigned to the calling User), `409` (Admin only: another request reassigned or deleted the task after it was read).
+
+The change is saved only if the task still has the assignee it was read with, checked in the database as part of the same update. A User whose task is reassigned or unassigned before their change is saved gets `404` and nothing changes. The returned task is read within the caller's visibility, so a User never receives a task that was reassigned away from them, even right after their change was saved (they get `404` instead).
+
+### GET /api/tasks
+
+Query: `page` (default 1, 1-21474836), `pageSize` (default 20, 1-100), optional `status`, `priority`, `categoryId`, and `search` (up to 200 characters: the title must contain it, ignoring case and surrounding spaces; blank means no title filter). All filters combine with each other, with paging and with the caller's visibility (a User only searches their own tasks).
+Sorted by due date ascending (tasks without a due date last), then newest first.
+
+`200` -> `{ "items": [ task, … ], "page", "pageSize", "totalCount", "totalPages" }`. Errors: `400`, `401`.
+
+### DELETE /api/tasks/{id} (Admin)
+
+`204` on success. Hard delete. Errors: `401`, `403`, `404`, `409` (another request reassigned or deleted the task after it was read).
+
+### GET /api/categories
+
+`200` -> `[{ "id": "…", "name": "Other" }, …]` sorted by name. A small fixed reference list, so it is not paginated.

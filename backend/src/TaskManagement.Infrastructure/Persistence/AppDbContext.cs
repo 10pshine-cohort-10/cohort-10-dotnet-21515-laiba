@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using TaskManagement.Domain.Entities;
 using TaskManagement.Infrastructure.Identity;
 
 namespace TaskManagement.Infrastructure.Persistence;
@@ -11,6 +12,10 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
         : base(options)
     {
     }
+
+    public DbSet<TaskItem> Tasks => Set<TaskItem>();
+
+    public DbSet<Category> Categories => Set<Category>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
