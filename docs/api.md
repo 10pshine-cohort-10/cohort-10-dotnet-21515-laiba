@@ -17,7 +17,8 @@ Authorization: Bearer <accessToken>
 ```
 
 - Tokens are signed with HS256 and validated for signature, issuer, audience and expiry (no clock skew). Lifetime is `Jwt:AccessTokenLifetimeMinutes` (default 60).
-- Claims: `sub` (user id), `email`, `role` (`Admin` or `User`), `jti`.
+- Claims: `sub` (user id), `email`, `role` (`Admin` or `User`), `jti`, `sst` (session stamp: a hash of the account's Identity security stamp).
+- Every request also checks that the account still exists and that `sst` is still current. A password change, password reset or email change renews the security stamp, which ends every session issued before it (`401`), so a new role applies from the next sign-in and a demoted Admin loses Admin access at once.
 - Every endpoint requires a valid token unless listed as public below (fallback authorization policy).
 - Missing/invalid/expired token -> `401`. Valid token without the required role -> `403`.
 
@@ -49,6 +50,7 @@ Errors raised by the application use ProblemDetails, whatever the `Accept` heade
 | 409 | Email already registered, or a task was reassigned or deleted by another request while it was being changed |
 | 429 | Too many login or registration attempts from this IP address; the `Retry-After` header says how many seconds to wait |
 | 500 | Unexpected error - generic message only; details are logged, never returned (outside Development) |
+| 503 | An email change confirmation could not be sent (email is turned off or the queue is full); nothing changed |
 
 ## Endpoints
 
@@ -57,7 +59,17 @@ Errors raised by the application use ProblemDetails, whatever the `Accept` heade
 | POST | `/api/auth/register` | Register a new account (always role `User`) | Public |
 | POST | `/api/auth/login` | Exchange email + password for an access token | Public |
 | GET | `/api/users/me` | Current user's profile | Any authenticated user |
+| POST | `/api/auth/forgot-password` | Email a password reset link (same `202` whether or not the email is registered) | Public |
+| POST | `/api/auth/reset-password` | Set a new password with the emailed link's values | Public |
+| POST | `/api/auth/confirm-email-change` | Change the sign-in email with the emailed link's values | Public |
 | GET | `/api/users?page=1&pageSize=20&role=User` | Paged list of users (id, name, email, role), optionally of one role | Admin |
+| GET | `/api/profile` | The signed-in user's own profile | Any authenticated user |
+| PUT | `/api/profile` | Update own name, bio and contact number | Any authenticated user |
+| PUT | `/api/profile/avatar` | Upload or replace own profile picture (multipart) | Any authenticated user |
+| DELETE | `/api/profile/avatar` | Remove own profile picture | Any authenticated user |
+| POST | `/api/profile/password` | Change own password; returns a new token | Any authenticated user |
+| POST | `/api/profile/email` | Request a sign-in email change (confirmation link sent to the new address) | Any authenticated user |
+| GET | `/api/avatars/{fileName}` | A stored profile picture | Public |
 | GET | `/api/tasks` | Paged, filterable task list - Admin: all tasks; User: only tasks assigned to them | Any authenticated user |
 | GET | `/api/tasks/{id}` | Task detail (User: own assigned tasks only, otherwise 404) | Any authenticated user |
 | POST | `/api/tasks` | Create a task, optionally assigned | Admin |
@@ -86,15 +98,46 @@ Request: `{ "email": "jane@example.com", "password": "Str0ng!Pass" }`.
 
 Each client IP address gets `LoginRateLimit:PermitLimit` attempts (default 10, successful ones included) per `LoginRateLimit:WindowSeconds` (default 60). IPv6 addresses within the same `/64` share one allowance, so exhausting it can cause other addresses in that network to receive `429`.
 
+### Account recovery and email confirmation
+
+`POST /api/auth/forgot-password` with `{ "email" }` -> `202` with no body, whether or not the email is registered. If it is and email is turned on, a reset link is queued for email. Errors: `400` (malformed email), `429`.
+
+`POST /api/auth/reset-password` with `{ "userId", "token", "newPassword" }` -> `204`. The link's token comes from ASP.NET Core Identity: it expires after `AccountEmails:TokenLifetimeMinutes` (default 30), works once (the reset renews the security stamp it is bound to) and signs the account out everywhere. Errors: `400` with `errors.Token` for an unknown, used or expired link, `errors.NewPassword` for a password the policy rejects (the link still works), `429`.
+
+`POST /api/auth/confirm-email-change` with `{ "userId", "newEmail", "token" }` -> `204`. The token is bound to that exact new email. The email (also the user name) changes and every session ends. Errors: `400` (`errors.Token`), `409` (the email was taken meanwhile), `429`.
+
+The emails link to `AccountEmails:FrontendBaseUrl` + `/reset-password` or `/confirm-email`, never to the request's `Host` header, with the values in the URL fragment (`#userId=...&token=...`). Browsers never send a fragment to a server or in a `Referer` header. Tokens and passwords are never logged or returned by the API.
+
+These endpoints, `POST /api/profile/password` and `POST /api/profile/email` share one budget per client IP address: `AccountSecurityRateLimit:PermitLimit` (default 10) per `AccountSecurityRateLimit:WindowSeconds` (default 900).
+
+### Email delivery (SMTP)
+
+Emails are sent in the background from a bounded in-memory queue, so a request never waits for the mail server and its response never reveals whether an email was delivered. If the queue is full, the email is dropped and logged: `forgot-password` still answers `202`, so the response does not reveal whether the account exists, while `POST /api/profile/email` answers `503` so the signed-in user knows to try again. A failed send is logged with its subject, the exception type and the SMTP status code only (never the exception message, which can quote the recipient, nor the recipient or the link) and dropped; queued emails are lost if the API stops. Settings, all under `Smtp`: `Host`, `Port` (default 587), `EnableSsl` (default `true`, STARTTLS; may be `false` only for a mail catcher on `localhost`), `SenderEmail`, `SenderName`, `Username`, `Password`. Keep them in user-secrets or environment variables, never in appsettings files. While `Smtp:Host` is empty, no email is sent and each attempt is logged as an error. The API checks these settings at startup: once `Smtp:Host` is set, `AccountEmails:FrontendBaseUrl` must be an absolute `http` or `https` URL; while it is empty, `FrontendBaseUrl` may be empty too, so a deployment without email still starts. With email turned off, no account email is written or queued: `forgot-password` still answers `202` and `POST /api/profile/email` answers `503`.
+
 ### GET /api/users/me
 
-`200` -> `{ "id", "name", "email", "role" }`. The user id comes from the token only. Errors: `401`, `404`.
+`200` -> `{ "id", "name", "email", "role", "avatarUrl" }`. The user id comes from the token only. Errors: `401`, `404`.
 
 ### GET /api/users
 
 Query: `page` (default 1, 1-21474836), `pageSize` (default 20, 1-100), optional `role` (`Admin` or `User`, exact case). `role=User` lists exactly the accounts a task can be assigned to; a user is `Admin` if they have the Admin role, otherwise `User`.
 
 `200` -> `{ "items": [{ "id", "name", "email", "role" }], "page", "pageSize", "totalCount", "totalPages" }`. Errors: `400` (including an unknown `role`), `401`, `403`.
+
+### Profile (/api/profile)
+
+Every profile endpoint acts on the user in the token only, and none of them can change a role.
+
+- `GET` -> `{ "id", "name", "email", "role", "bio", "phoneNumber", "avatarUrl", "createdAtUtc" }`. `createdAtUtc` is `null` for accounts created before it was recorded.
+- `PUT` with `{ "name", "bio", "phoneNumber" }` -> `200` with the profile. `name` is required (max 100), `bio` max 500, `phoneNumber` optional (7-32 digits, spaces, dashes, dots or brackets, optional leading `+`). Other fields (such as `role` or `email`) are ignored. Errors: `400`, `401`.
+- `PUT /avatar`, `multipart/form-data` with the field `file` -> `200` with the profile. Accepted: PNG, JPEG or WebP, at most 2 MB, 64-4096 pixels per side. The file's bytes are inspected; the declared content type must match them. The file is stored under a random server-generated name (never the uploaded name), outside the database, through the `IFileStorage` abstraction (local folder `FileStorage:RootPath`, default `App_Data/avatars` under the API's content root). Errors: `400` (`errors.File`), `401`.
+- `DELETE /avatar` -> `200` with the profile.
+- `POST /password` with `{ "currentPassword", "newPassword" }` -> `200` with a new `{ accessToken, tokenType, expiresAtUtc }`; every other session ends. Errors: `400` (`errors.CurrentPassword` or `errors.NewPassword`), `401`, `429`.
+- `POST /email` with `{ "newEmail", "currentPassword" }` -> `202`. A confirmation link goes to the new address; the sign-in email changes only when it is confirmed. Errors: `400`, `401`, `409` (email in use), `429`, `503` (the confirmation could not be sent because email is turned off or the queue is full; nothing changed).
+
+### GET /api/avatars/{fileName}
+
+Public, because an `img` element cannot send a token. Names are random 128-bit values that only signed-in users ever see. `200` with the image (`Cache-Control: private, no-cache`, an `ETag`, `X-Content-Type-Options: nosniff`, a restrictive `Content-Security-Policy`), `304` when `If-None-Match` matches the ETag, or `404`. Shared caches may not keep a copy and browsers must revalidate before each use, so a replaced or removed picture stops being served as soon as its file is gone.
 
 ## Tasks
 

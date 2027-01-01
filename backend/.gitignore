@@ -19,3 +19,6 @@ coverage/
 .env
 .env.*
 !.env.example
+
+# Uploaded files (local file storage)
+[Aa]pp_[Dd]ata/

@@ -92,6 +92,7 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
         ForbiddenException => Create(StatusCodes.Status403Forbidden, exception.Message),
         NotFoundException => Create(StatusCodes.Status404NotFound, exception.Message),
         ConflictException => Create(StatusCodes.Status409Conflict, exception.Message),
+        ServiceUnavailableException => Create(StatusCodes.Status503ServiceUnavailable, exception.Message),
         _ => Create(
             StatusCodes.Status500InternalServerError,
             _environment.IsDevelopment() ? exception.Message : GenericErrorDetail),

@@ -4,6 +4,7 @@ using TaskManagement.Api.Extensions;
 using TaskManagement.Api.OpenApi;
 using TaskManagement.Application;
 using TaskManagement.Infrastructure;
+using TaskManagement.Infrastructure.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -24,6 +25,15 @@ builder.Services.AddOpenApi(options =>
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure();
+
+// Uploaded files go in a folder relative to the API's content root, not the process's working directory.
+builder.Services.PostConfigure<LocalFileStorageOptions>(options =>
+{
+    if (!string.IsNullOrWhiteSpace(options.RootPath))
+    {
+        options.RootPath = Path.Combine(builder.Environment.ContentRootPath, options.RootPath);
+    }
+});
 builder.Services.AddAdminSeedOptions();
 builder.Services.AddJwtAuthentication();
 builder.Services.AddAuthorizationPolicies();

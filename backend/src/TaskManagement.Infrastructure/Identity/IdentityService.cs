@@ -4,7 +4,9 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using TaskManagement.Application.Constants;
+using TaskManagement.Application.DTOs.Auth;
 using TaskManagement.Application.DTOs.Common;
+using TaskManagement.Application.DTOs.Profile;
 using TaskManagement.Application.DTOs.Users;
 using TaskManagement.Application.Exceptions;
 using TaskManagement.Application.Interfaces;
@@ -27,21 +29,29 @@ public sealed class IdentityService : IIdentityService
         nameof(IdentityErrorDescriber.DuplicateUserName),
     ];
 
+    private static readonly string InvalidTokenCode = nameof(IdentityErrorDescriber.InvalidToken);
+    private static readonly string ConcurrencyFailureCode = nameof(IdentityErrorDescriber.ConcurrencyFailure);
+    private static readonly string PasswordMismatchCode = nameof(IdentityErrorDescriber.PasswordMismatch);
+
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly AppDbContext _context;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<IdentityService> _logger;
 
     public IdentityService(
         UserManager<ApplicationUser> userManager,
         AppDbContext context,
+        TimeProvider timeProvider,
         ILogger<IdentityService> logger)
     {
         ArgumentNullException.ThrowIfNull(userManager);
         ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
 
         _userManager = userManager;
         _context = context;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
@@ -73,6 +83,7 @@ public sealed class IdentityService : IIdentityService
             Name = name,
             Email = email,
             UserName = email,
+            CreatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime,
         };
 
         // Creating the user and assigning the role are two saves; keep them atomic.
@@ -105,7 +116,7 @@ public sealed class IdentityService : IIdentityService
         return new UserDto(user.Id, user.Name, email, role);
     }
 
-    public async Task<UserDto?> ValidateCredentialsAsync(
+    public async Task<AuthenticatedUser?> ValidateCredentialsAsync(
         string email,
         string password,
         CancellationToken cancellationToken)
@@ -126,7 +137,20 @@ public sealed class IdentityService : IIdentityService
             return null;
         }
 
-        return await GetUserByIdAsync(user.Id, cancellationToken);
+        return await AuthenticateAsync(user, cancellationToken);
+    }
+
+    public async Task<bool> IsSessionValidAsync(Guid userId, string sessionStamp, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(sessionStamp);
+
+        var user = await _context.Users
+            .AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => new { u.SecurityStamp })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        return user is not null && SessionStamps.Matches(user.SecurityStamp, sessionStamp);
     }
 
     public async Task<UserDto?> GetUserByIdAsync(Guid userId, CancellationToken cancellationToken)
@@ -142,7 +166,8 @@ public sealed class IdentityService : IIdentityService
                     ur.UserId == u.Id
                     && _context.Roles.Any(r => r.Id == ur.RoleId && r.Name == Roles.Admin))
                         ? Roles.Admin
-                        : Roles.User))
+                        : Roles.User,
+                AvatarRules.UrlFor(u.AvatarFileName)))
             .SingleOrDefaultAsync(cancellationToken);
     }
 
@@ -201,6 +226,242 @@ public sealed class IdentityService : IIdentityService
         return new PagedResult<UserSummaryDto>(items, page, pageSize, totalCount);
     }
 
+    public async Task<ProfileDto?> GetProfileAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        return await _context.Users
+            .AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => new ProfileDto(
+                u.Id,
+                u.Name,
+                u.Email ?? string.Empty,
+                _context.UserRoles.Any(ur =>
+                    ur.UserId == u.Id
+                    && _context.Roles.Any(r => r.Id == ur.RoleId && r.Name == Roles.Admin))
+                        ? Roles.Admin
+                        : Roles.User,
+                u.Bio,
+                u.PhoneNumber,
+                AvatarRules.UrlFor(u.AvatarFileName),
+                u.CreatedAtUtc))
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<ProfileDto> UpdateProfileAsync(
+        Guid userId,
+        string name,
+        string? bio,
+        string? phoneNumber,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+
+        var user = await FindUserAsync(userId);
+        user.Name = name;
+        user.Bio = bio;
+        if (user.PhoneNumber != phoneNumber)
+        {
+            // Set directly rather than with SetPhoneNumberAsync, which would also end every session.
+            user.PhoneNumber = phoneNumber;
+            user.PhoneNumberConfirmed = false;
+        }
+
+        EnsureSucceeded(await _userManager.UpdateAsync(user), "Updating the profile");
+
+        return (await GetProfileAsync(userId, cancellationToken))!;
+    }
+
+    public async Task<string?> SetAvatarAsync(Guid userId, string? fileName, CancellationToken cancellationToken)
+    {
+        var user = await FindUserAsync(userId);
+        var previous = user.AvatarFileName;
+        user.AvatarFileName = fileName;
+
+        EnsureSucceeded(await _userManager.UpdateAsync(user), "Updating the profile picture");
+
+        return previous;
+    }
+
+    public async Task<AuthenticatedUser> ChangePasswordAsync(
+        Guid userId,
+        string currentPassword,
+        string newPassword,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(currentPassword);
+        ArgumentNullException.ThrowIfNull(newPassword);
+
+        var user = await FindUserAsync(userId);
+
+        // Identity renews the security stamp, which ends every session issued before.
+        var result = await _userManager.ChangePasswordAsync(user, currentPassword, newPassword);
+        if (!result.Succeeded)
+        {
+            if (result.Errors.Any(e => e.Code == PasswordMismatchCode))
+            {
+                throw new ValidationException(
+                    [new ValidationFailure("CurrentPassword", ErrorMessages.IncorrectPassword)]);
+            }
+
+            ThrowForFailedPassword(result, "NewPassword");
+        }
+
+        return await AuthenticateAsync(user, cancellationToken);
+    }
+
+    public async Task<bool> CheckPasswordAsync(Guid userId, string password, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(password);
+
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        return user is not null && await _userManager.CheckPasswordAsync(user, password);
+    }
+
+    public async Task<AccountToken?> CreatePasswordResetTokenAsync(string email, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(email);
+
+        var user = await _userManager.FindByEmailAsync(email);
+        if (user?.Email is null)
+        {
+            return null;
+        }
+
+        var token = await _userManager.GeneratePasswordResetTokenAsync(user);
+        return new AccountToken(user.Id, user.Name, user.Email, token);
+    }
+
+    public async Task<bool> ResetPasswordAsync(
+        Guid userId,
+        string token,
+        string newPassword,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        ArgumentNullException.ThrowIfNull(newPassword);
+
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+        {
+            return false;
+        }
+
+        // Identity checks the token's purpose, expiry and the security stamp it was issued with. The reset
+        // renews the stamp, so the same link cannot be used twice and every session ends.
+        var result = await _userManager.ResetPasswordAsync(user, token, newPassword);
+        if (result.Succeeded)
+        {
+            return true;
+        }
+
+        if (result.Errors.Any(e => e.Code == InvalidTokenCode))
+        {
+            return false;
+        }
+
+        ThrowForFailedPassword(result, "NewPassword");
+        return false;
+    }
+
+    public async Task<AccountToken> CreateEmailChangeTokenAsync(
+        Guid userId,
+        string newEmail,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(newEmail);
+
+        var user = await FindUserAsync(userId);
+        var token = await _userManager.GenerateChangeEmailTokenAsync(user, newEmail);
+
+        // Addressed to the new email: opening the link proves the user controls it.
+        return new AccountToken(user.Id, user.Name, newEmail, token);
+    }
+
+    public async Task<bool> ConfirmEmailChangeAsync(
+        Guid userId,
+        string newEmail,
+        string token,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(newEmail);
+        ArgumentNullException.ThrowIfNull(token);
+
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+        {
+            return false;
+        }
+
+        // The email doubles as the user name, so both change together or not at all.
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+
+        IdentityResult result;
+        try
+        {
+            // Checks the token (which is bound to this new email), then renews the security stamp.
+            result = await _userManager.ChangeEmailAsync(user, newEmail, token);
+            if (result.Succeeded)
+            {
+                result = await _userManager.SetUserNameAsync(user, newEmail);
+            }
+        }
+        catch (DbUpdateException ex) when (DbExceptionClassifier.IsUniqueConstraintViolation(ex))
+        {
+            throw new ConflictException(ErrorMessages.DuplicateEmail);
+        }
+
+        if (!result.Succeeded)
+        {
+            var codes = result.Errors.Select(e => e.Code).ToList();
+            if (codes.Contains(InvalidTokenCode))
+            {
+                return false;
+            }
+
+            if (codes.Exists(code => DuplicateErrorCodes.Contains(code)))
+            {
+                throw new ConflictException(ErrorMessages.DuplicateEmail);
+            }
+
+            throw new InvalidOperationException($"Changing the email failed: {string.Join(", ", codes)}.");
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    private async Task<ApplicationUser> FindUserAsync(Guid userId) =>
+        await _userManager.FindByIdAsync(userId.ToString())
+            ?? throw new NotFoundException(ErrorMessages.UserNotFound);
+
+    private async Task<AuthenticatedUser> AuthenticateAsync(ApplicationUser user, CancellationToken cancellationToken)
+    {
+        var dto = await GetUserByIdAsync(user.Id, cancellationToken)
+            ?? throw new NotFoundException(ErrorMessages.UserNotFound);
+
+        return new AuthenticatedUser(dto, SessionStamps.FromSecurityStamp(user.SecurityStamp));
+    }
+
+    // A concurrency failure means someone else changed the same record at the same moment.
+    private static void EnsureSucceeded(
+        IdentityResult result,
+        string operation,
+        string conflictMessage = ErrorMessages.ConcurrentAccountChange)
+    {
+        if (result.Succeeded)
+        {
+            return;
+        }
+
+        var codes = result.Errors.Select(e => e.Code).ToList();
+        if (codes.Contains(ConcurrencyFailureCode))
+        {
+            throw new ConflictException(conflictMessage);
+        }
+
+        throw new InvalidOperationException($"{operation} failed: {string.Join(", ", codes)}.");
+    }
+
     private void ThrowForFailedCreate(IdentityResult result)
     {
         var codes = result.Errors.Select(e => e.Code).ToList();
@@ -217,5 +478,21 @@ public sealed class IdentityService : IIdentityService
             e.Description));
 
         throw new ValidationException(failures);
+    }
+
+    // Reports the password policy's errors under the request's password field.
+    private void ThrowForFailedPassword(IdentityResult result, string passwordField)
+    {
+        var codes = result.Errors.Select(e => e.Code).ToList();
+        if (codes.Contains(ConcurrencyFailureCode))
+        {
+            throw new ConflictException(ErrorMessages.ConcurrentAccountChange);
+        }
+
+        _logger.LogWarning("Password rejected by Identity: {ErrorCodes}", codes);
+
+        throw new ValidationException(result.Errors.Select(e => new ValidationFailure(
+            e.Code.StartsWith(PasswordErrorCodePrefix, StringComparison.Ordinal) ? passwordField : string.Empty,
+            e.Description)));
     }
 }

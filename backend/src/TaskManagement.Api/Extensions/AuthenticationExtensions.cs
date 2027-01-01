@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using TaskManagement.Api.Constants;
 using TaskManagement.Application.Constants;
+using TaskManagement.Application.Interfaces;
 using TaskManagement.Domain.Constants;
 using TaskManagement.Infrastructure.Identity;
 
@@ -15,6 +16,7 @@ namespace TaskManagement.Api.Extensions;
 public static class AuthenticationExtensions
 {
     private const string AuthLoggerCategory = "TaskManagement.Api.Authentication";
+    private const string SessionEndedMessage = "The session has ended.";
 
     /// <summary>
     /// Binds and validates <see cref="JwtOptions"/> and configures JWT bearer token validation.
@@ -55,6 +57,26 @@ public static class AuthenticationExtensions
                 };
                 bearer.Events = new JwtBearerEvents
                 {
+                    // The signature only proves who issued the token. Also require that the account still
+                    // exists and that its role, password and email have not changed since: changing any of
+                    // them ends every earlier session, so a demoted Admin loses Admin access at once.
+                    OnTokenValidated = async context =>
+                    {
+                        var principal = context.Principal;
+                        var stamp = principal?.FindFirst(AppClaimTypes.SessionStamp)?.Value;
+                        var isCurrent = stamp is not null
+                            && Guid.TryParse(principal!.FindFirst(AppClaimTypes.UserId)?.Value, out var userId)
+                            && await context.HttpContext.RequestServices.GetRequiredService<IIdentityService>()
+                                .IsSessionValidAsync(userId, stamp, context.HttpContext.RequestAborted);
+
+                        if (!isCurrent)
+                        {
+                            CreateLogger(context.HttpContext).LogInformation(
+                                "Rejected a token whose session has ended for {Path}",
+                                context.Request.Path);
+                            context.Fail(SessionEndedMessage);
+                        }
+                    },
                     OnChallenge = context =>
                     {
                         CreateLogger(context.HttpContext).LogWarning(

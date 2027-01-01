@@ -26,6 +26,7 @@ public class GlobalExceptionHandlerTests
         { new ForbiddenException(ErrorMessages.AdminOnly), StatusCodes.Status403Forbidden },
         { new NotFoundException("User 'x' was not found."), StatusCodes.Status404NotFound },
         { new ConflictException(ErrorMessages.DuplicateEmail), StatusCodes.Status409Conflict },
+        { new ServiceUnavailableException(ErrorMessages.EmailNotQueued), StatusCodes.Status503ServiceUnavailable },
         { new InvalidOperationException(SensitiveMessage), StatusCodes.Status500InternalServerError },
     };
 

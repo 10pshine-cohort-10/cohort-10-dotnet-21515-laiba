@@ -28,6 +28,9 @@ public static class RateLimitingExtensions
 
         services.AddRateLimitOptions(RateLimitPolicies.Login, IpRateLimitOptions.LoginSectionName);
         services.AddRateLimitOptions(RateLimitPolicies.Register, IpRateLimitOptions.RegisterSectionName);
+        services.AddRateLimitOptions(
+            RateLimitPolicies.AccountSecurity,
+            IpRateLimitOptions.AccountSecuritySectionName);
 
         services.AddRateLimiter(limiter =>
         {
@@ -49,6 +52,9 @@ public static class RateLimitingExtensions
 
             limiter.AddPolicy(RateLimitPolicies.Login, context => LimitByIp(context, RateLimitPolicies.Login));
             limiter.AddPolicy(RateLimitPolicies.Register, context => LimitByIp(context, RateLimitPolicies.Register));
+            limiter.AddPolicy(
+                RateLimitPolicies.AccountSecurity,
+                context => LimitByIp(context, RateLimitPolicies.AccountSecurity));
         });
 
         return services;
